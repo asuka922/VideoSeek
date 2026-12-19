@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from videoseek.catalog import ROOT
 from videoseek.jobs import LIMIT, Queue
 from videoseek.local_vlm import ModelUnavailable, vlm
+from videoseek.quiz_api import endpoints
 from videoseek.retrieval import Busy, Engine
 from videoseek.video_agent import ask_video
 
@@ -33,6 +34,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="VideoSeek", version="3.0", lifespan=lifespan)
+app.include_router(endpoints(lambda: engine))
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
 )
