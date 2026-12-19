@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VideoSeek · 视频证据问答</title>
+<style>
+:root{color-scheme:dark;--lime:#ccf77d;--grey:#a0abb9;--line:#313743;--blue:#7cb5ff}
+*{box-sizing:border-box}body{margin:0;background:#101317;color:#f2f4f6;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main,header{width:min(1120px,92%);margin:auto}
+header,nav,.row,form{display:flex;align-items:center;gap:14px}
+header{height:78px;border-bottom:1px solid var(--line);justify-content:space-between}
+.logo{font-weight:750;font-size:23px;letter-spacing:-1px}.logo b{color:var(--lime);margin-right:10px}
+button,input,select{font:inherit;color:inherit;background:#1c2129;border:1px solid var(--line);border-radius:8px;padding:11px 16px}
+button,select{cursor:pointer}button:hover,button:focus-visible{border-color:var(--lime)}
+nav button{padding:8px 12px;background:none;border-color:transparent;color:var(--grey)}
+.active{color:var(--lime);background:#253026}h1{font-size:26px;letter-spacing:.3px;margin:0}h2{font-size:17px;margin:0}
+.row{justify-content:space-between;flex-wrap:wrap;margin:30px 0 20px}form{gap:8px;margin-bottom:24px}
+input{width:100%;min-width:0;outline-color:var(--lime)}select{max-width:100%}
+#go{background:var(--lime);color:#182111;font-weight:700;flex:none}
+.grid{display:grid;grid-template-columns:1.85fr 1fr;gap:20px}
+video{background:#070909;width:100%;aspect-ratio:16/9;display:block;border-radius:10px}
+.box{border:1px solid var(--line);border-radius:12px;padding:20px;background:#171b21}
+small,p,footer{color:var(--grey);font-size:13px}footer{padding:22px 0}
+#hits button{display:flex;align-items:center;gap:14px;width:100%;margin-top:9px;font:16px ui-monospace,monospace;text-align:left;padding:14px}
+#hits span{font-size:13px;color:var(--grey)}#hits b{margin-left:auto;color:var(--lime)}
+.track{display:flex;gap:1px;align-items:end;height:68px;position:relative;margin-top:10px}
+.track i{flex:1;background:#414956;min-width:0}.track i.on{background:var(--lime)}
+.track s{position:absolute;width:2px;height:100%;background:white;left:0}
+.line{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#timeline{margin-top:18px}.legend{color:var(--lime)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{text-align:right;padding:12px 10px;border-bottom:1px solid var(--line)}td:first-child,th:first-child{text-align:left}
+th{color:var(--grey);font-weight:500}.best{color:var(--lime)}.case{padding:18px 0;border-bottom:1px solid var(--line)}
+.bars{margin-top:9px;display:grid;grid-template-columns:85px 1fr 70px;align-items:center;font:13px monospace;color:var(--grey)}
+.strip{height:9px;background:#292f39;position:relative;border-radius:2px}.strip b{height:100%;position:absolute;border-radius:2px}
+.bars span{text-align:right}#more{margin:24px 0}.nowrap{overflow:auto}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.logo{font-size:18px}nav{gap:1px}nav button{padding:6px;font-size:13px}.box{padding:14px}header{height:60px}.row{margin-top:22px}h1{font-size:21px}}
+
+nav{flex-wrap:wrap;gap:6px}.row button,.action{background:var(--lime);color:#182111;font-weight:650;white-space:nowrap}
+.item{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding:15px 0;overflow-wrap:anywhere}
+.item:last-child{border:0}.item button{flex:none}.item span{color:var(--lime);font-variant-numeric:tabular-nums}.item p{margin:4px 0}
+#drop{display:flex;align-items:center;gap:14px}#drop input{min-width:0}#drop button{flex:none}
+@media(max-width:680px){header{height:auto;flex-direction:column;align-items:start;padding:12px 0}.item,#drop{align-items:stretch;flex-direction:column}nav{gap:0}nav button{padding:6px 7px}#hits button{font-size:14px}}
+
+#answer{font-size:18px;line-height:1.8;margin:14px 0 18px;overflow-wrap:anywhere}
+#askForm button{white-space:nowrap}
+#suggestions{display:flex;flex-wrap:wrap;gap:8px;margin:-9px 0 25px}
+#suggestions button{padding:6px 12px;font-size:13px;color:#cfdae6}
+#steps{margin:12px 0 0;padding-left:23px}
+#steps li{margin:12px 0;color:#d3dce4;overflow-wrap:anywhere}
+#steps li::marker{color:var(--lime)}
+#steps small{display:block}
+#proof{margin-top:14px}
+#proof button{color:var(--lime);padding:8px 12px}
+#runtimeInfo{margin-top:20px}
+#askForm button:disabled{opacity:.55;cursor:wait}
+#qa .grid{grid-template-columns:1.45fr 1fr}
+@media(max-width:850px){#qa .grid{grid-template-columns:1fr}header{height:auto;flex-direction:column;align-items:start;padding:12px 0}}
+#outputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+#outputs pre,#reference{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 Consolas,monospace}
+#outputs pre{max-height:250px;overflow:auto}
+#samples{flex:1;min-width:0}
+#replay .line{flex-wrap:wrap}
+#replay table {min-width:580px}
+@media(max-width:850px){#outputs{grid-template-columns:1fr}#samples{flex-basis:100%}}
+</style>
+<header><div class="logo"><b>◩</b>VideoSeek</div><nav><button class="active" id="agentTab">视频问答</button><button id="lookup">片段检索</button><button id="multi">跨视频检索</button><button id="queue">视频入库</button><button id="bench">实验复盘</button><button id="tuning">微调对比</button></nav></header>
+<main>
+
+<section id="qa">
+<div class="row"><h1>提问，回看视频证据</h1><select id="qaVideo" aria-label="问答视频"></select></div>
+<div class="line" style="margin:12px 0;flex-wrap:wrap;gap:8px"><label for="planner">规划模型</label>
+<select id="planner"><option value="hybrid">LoRA 路由 + 程序选段</option><option value="sft">Qwen2.5 · LoRA 微调后</option><option value="base">Qwen2.5 · 微调前</option><option value="original">Qwen3-VL · 原始流程</option></select>
+<small>单视频可对比两步模型调用。全库检索按重排顺序逐段核验。</small></div>
+<form id="askForm"><input id="question" maxlength="320" required aria-label="视频问题" value="画面里的人是怎么处理面饼的？"><button id="ask" class="action">开始分析 ↗</button></form>
+<div id="suggestions"><button>请概括视频中能看到的主要场景。</button><button>画面中有人在滑雪吗？请找出滑雪片段。</button><button>视频里的背景音乐叫什么名字？</button></div>
+<div class="grid"><div><video id="qaPlayer" controls playsinline preload="metadata"></video>
+<div class="box" id="proof"><div class="line"><h2 id="answerTitle">视频回答</h2><small>Qwen3-VL · 本机推理</small></div>
+<div id="answer" aria-live="polite">选择本地视频，用中文或英文描述你想了解的画面。</div>
+<div id="citation"></div></div></div>
+<div class="box"><h2>工具调用记录</h2><p id="routeHint">模型先选择检索或概览，再独立描述抽帧画面。首次加载模型可能需要几十秒。</p><ol id="steps"></ol><p id="runtimeInfo"></p></div></div>
+<footer>只分析抽取的画面，不读取音频。时间戳由已回看的候选生成，画面解读可能有误，请点击引用核实。</footer>
+</section>
+<section hidden id="search">
+<div class="row"><h1>用一句话找到视频片段</h1><select id="videos" aria-label="视频"></select></div>
+<form><input id="query" value="Chef makes pizza and cuts it up." placeholder="输入英文场景描述" aria-label="英文场景描述" required maxlength="320"><button id="go">检索片段 ↗</button></form>
+<div class="grid">
+<div><video id="player" controls playsinline preload="metadata"></video>
+<div id="timeline" class="box"><div class="line"><h2>片段相关性</h2><small class="legend">高亮为所选区间</small></div><div class="track" id="track"></div><div class="line"><small>00:00</small><small id="end"></small></div></div></div>
+<div class="box"><div class="line"><h2>候选片段</h2><small id="delay"></small></div><p id="status" aria-live="polite">正在读取本地索引…</p><div id="hits"></div></div>
+</div><footer>CLIP ViT-B/32　·　Joint 42　·　2 秒粒度　·　支持英文描述。即使画面中没有目标，模型也会返回候选。</footer>
+</section>
+
+<section hidden id="collection">
+<div class="row"><h1>从视频库找到事件</h1><select id="scope" aria-label="检索范围"><option value="local">我的视频库</option><option value="benchmark">QVHighlights 验证库</option></select></div>
+<form id="many"><input id="phrase" value="Chef makes pizza and cuts it up." aria-label="全库英文描述" required maxlength="320"><button class="action">搜索全库 ↗</button></form>
+<p id="hint"></p>
+<div class="box"><div class="line"><h2>最相关的视频</h2><small id="summary"></small></div><div id="matches" aria-live="polite"></div></div>
+<p id="perf"></p></section>
+<section hidden id="ingest">
+<div class="row"><h1>视频入库</h1><small>本地处理　/　单个 MP4 ≤ 256 MiB</small></div>
+<div class="box"><div id="drop"><input type="file" id="source" aria-label="选择 MP4" accept="video/mp4,.mp4"><button class="action" id="upload">提交索引任务</button></div>
+<p id="feedback" aria-live="polite">相同视频只建一次索引。提交后可以继续搜索，任务会在后台运行。</p></div>
+<div class="row"><h2>最近的索引任务</h2><small id="health"></small></div><div class="box" id="tasks"></div>
+<footer>文件与向量保存在本机。任务中断后会在服务下次启动时重新排队。</footer></section>
+<section hidden id="review">
+<div class="row"><h1>从视频库定位证据</h1><small id="catalogSize"></small></div>
+<div class="box nowrap"><table id="retrievalScores"></table></div>
+<p id="metricScope"></p>
+<div class="row"><h1>时间定位效果</h1><small>QVHighlights　/　验证集 1,550 条查询</small></div>
+<div class="box nowrap"><table><thead><tr><th>方法</th><th>R1@0.5</th><th>R1@0.7</th><th>mIoU</th><th>R5@0.5</th></tr></thead><tbody id="metrics"></tbody></table></div>
+<p>表内为百分数，训练方法取 3 个种子的均值。下方逐条对比自适应窗口与联合模型（种子 42）。悬停在色条上查看起止秒数。</p>
+<div class="row"><h2 id="count">案例</h2><select id="filter" aria-label="案例筛选"><option value="loss">基线命中，联合模型漏检</option><option value="win">联合模型命中，基线漏检</option><option value="bad">两者均漏检</option><option value="all">全部查询</option></select></div>
+<div id="cases"></div><button id="more">再看 10 条</button></section>
+<section hidden id="replay">
+<div class="row"><h1>工具调用微调对比</h1><small>Qwen2.5-0.5B-Instruct　/　LoRA r = 8　/　400 条训练轨迹</small></div>
+<div class="box nowrap"><table id="scores"></table><p id="sftNote">正在读取三组离线结果…</p></div>
+<div class="row"><h2>逐条查看模型输出</h2><select id="subset" aria-label="筛选样本"><option value="all">全部轨迹</option><option value="fail">微调后仍有错误</option><option value="recover">四示例出错，微调后正确</option><option value="inspect">两步检索与回看</option></select></div>
+<div class="line"><select id="samples" aria-label="测试问题"></select><button id="prevSample">上一条</button><button id="nextSample">下一条</button></div>
+<div id="sampleInfo" style="margin-top:16px"></div><div id="outputs"></div>
+<footer>每一步都提供相同的标准上下文，第二步使用记录的检索结果。匹配要求工具名与参数值完全相同，忽略 JSON 排版。此页衡量调用协议，未评估视频回答是否正确。绿色表示该步精确匹配。</footer>
+</section></main>
+<script>
+const $=id=>document.getElementById(id), video=$('player'), select=$('videos')
+let result=null,stopAt=Infinity,serial=0,allCases=[],filtered=[],shown=0
+const fmt=v=>[Math.floor(v/60),Math.floor(v%60)].map(x=>String(x).padStart(2,'0')).join(':')
+function node(tag,parent,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;parent.append(el);return el}
+function pick(index,play){
+ const [a,b]=result.spans[index]
+ video.currentTime=a;stopAt=play?b:Infinity
+ if(play)video.play().catch(()=>$('status').textContent='请点击视频播放键')
+ Array.from($('hits').children).forEach((btn,j)=>btn.classList.toggle('active',j===index))
+ document.querySelectorAll('.track i').forEach((el,j)=>el.classList.toggle('on',2*j>=a&&2*j<b))
+}
+video.ontimeupdate=()=>{if(video.currentTime>=stopAt){video.pause();stopAt=Infinity}const bar=document.querySelector('.track s');if(bar&&result)bar.style.left=100*video.currentTime/result.duration+'%'}
+async function run(){
+ const id=++serial
+ video.pause();stopAt=Infinity;$('hits').replaceChildren();$('track').replaceChildren();$('delay').textContent=''
+ $('status').textContent='正在计算文本与视频的匹配度…'
+ try{
+ const r=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_id:select.value,query:$('query').value})})
+ const data=await r.json();if(id!==serial)return
+ if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'请检查输入')
+ result=data
+ $('status').textContent='点击区间回放，播至区间末尾自动暂停。'
+ $('delay').textContent=cacheLabel(data.cache)+' · '+data.ms+' ms';$('end').textContent=fmt(data.duration)
+ data.spans.forEach(([a,b],i)=>{let t=node('button',$('hits'));node('span',t,'0'+(i+1));t.append(fmt(a)+' – '+fmt(b));node('b',t,'▷');t.onclick=()=>pick(i,true)})
+ data.relevance.forEach((v,i)=>{let bar=node('i',$('track'));bar.style.height=3+97*v+'%';bar.title=fmt(i*2)+' · '+v.toFixed(3)})
+ node('s',$('track'));pick(0,false)
+ }catch(e){if(id===serial)$('status').textContent=e.message}
+}
+function change(){video.src='/api/videos/'+select.value;run()}
+select.onchange=change
+document.querySelector('form').onsubmit=e=>{e.preventDefault();run()}
+
+const cacheLabel=v=>({miss:'实时计算',hit:'缓存命中',joined:'合并请求'})[v]
+async function refreshVideos(key){
+ const items=await (await fetch('/api/videos')).json()
+ const prev=key||select.value
+ select.replaceChildren()
+ for(const t of items)node('option',select,t.name).value=t.id
+ if(items.some(t=>t.id===prev))select.value=prev
+ if(items.length)change();else $('status').textContent='请在视频入库页添加 MP4。'
+}
+let polling,revision=0
+function show(id){
+ const tabs={agentTab:'qa',lookup:'search',multi:'collection',queue:'ingest',bench:'review',tuning:'replay'}
+ video.pause();$('qaPlayer').pause();clearTimeout(polling)
+ for(const [button,page] of Object.entries(tabs)){
+  $(page).hidden=id!==button;$(button).classList.toggle('active',id===button)
+ }
+}
+async function api(url,opts={}){
+ const r=await fetch(url,opts),data=await r.json()
+ if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'请检查输入')
+ return data
+}
+$('lookup').onclick=()=>{show('lookup');refreshVideos()}
+$('multi').onclick=()=>{show('multi');discover()}
+$('scope').onchange=()=>discover()
+$('many').onsubmit=e=>{e.preventDefault();discover()}
+async function discover(){
+ const seq=++revision,scope=$('scope').value,q=$('phrase').value
+ $('hint').textContent=scope==='local'?'按 10 秒片段召回前 10 个视频，多尺度重排后为前 5 个结果定位时间。':'公开验证库仅有视觉向量，显示视频 ID 与预测时间，不提供原视频回放。'
+ const list=$('matches');list.replaceChildren();$('summary').textContent='正在检索…';$('perf').textContent=''
+ try{
+ const data=await api('/api/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,scope})})
+ if(seq!==revision)return
+ $('summary').textContent=data.searched+' 个视频 · '+cacheLabel(data.cache)+' · '+data.ms+' ms'
+ data.hits.forEach((it,i)=>{
+ const row=node('div',list,undefined,'item'),detail=node('div',row)
+ node('strong',detail,(i+1)+'　'+it.name)
+ node('p',detail,'余弦相似度 '+it.cosine.toFixed(3)+'　·　召回窗口起点 '+fmt(it.anchor)+(it.rank_score==null?'':'　·　重排分 '+it.rank_score.toFixed(2)))
+ node('span',row,fmt(it.span[0])+' – '+fmt(it.span[1]))
+ if(scope==='local')node('button',row,'查看片段 ↗').onclick=()=>{show('lookup');$('query').value=q;refreshVideos(it.id)}
+ })
+ const c=data.compute_ms
+ $('perf').textContent='首次计算分段耗时　文本编码 '+c.text+' ms　/　视频召回 '+c.recall+' ms　/　片段定位 '+c.locate+' ms'
+ }catch(e){if(seq===revision)$('summary').textContent=e.message}
+}
+$('queue').onclick=()=>{show('queue');jobsList()}
+$('upload').onclick=async()=>{
+ const file=$('source').files[0]
+ if(!file||file.size>256*1024*1024){$('feedback').textContent='请选择不超过 256 MiB 的 MP4';return}
+ const form=new FormData();form.append('file',file)
+ $('upload').disabled=true;$('feedback').textContent='正在提交…'
+ try{
+ const j=await api('/api/jobs',{method:'POST',body:form})
+ $('feedback').textContent=(j.reused?'文件已存在，已复用索引或任务。':'已接收任务。')+'　'+j.id.slice(0,12)
+ await jobsList()
+ }catch(e){$('feedback').textContent=e.message}finally{$('upload').disabled=false}
+}
+async function jobsList(){
+ clearTimeout(polling)
+ try{
+ const [tasks,metrics]=await Promise.all([api('/api/jobs'),api('/api/metrics')])
+ $('health').textContent='检索缓存 '+metrics.search.entries+' / 128　·　处理中 '+metrics.search.pending
+ const container=$('tasks');container.replaceChildren()
+ if(!tasks.length)node('p',container,'还没有上传任务。命令行预建的视频可直接在片段检索页查看。')
+ for(const j of tasks){
+ const r=node('div',container,undefined,'item'),d=node('div',r)
+ node('strong',d,j.name)
+ node('p',d,j.id.slice(0,12)+'　·　尝试 '+j.attempts+' 次　'+(j.error||''))
+ node('span',r,({done:'已完成',queued:'排队中',running:'正在提取特征',failed:'失败'})[j.state])
+ if(j.state==='done')node('button',r,'检索视频').onclick=()=>{show('lookup');refreshVideos(j.id)}
+ if(j.state==='failed')node('button',r,'重试').onclick=async()=>{
+ try{await api('/api/jobs/'+j.id+'/retry',{method:'POST'});jobsList()}catch(e){$('feedback').textContent=e.message}}
+ }
+ }catch(e){$('feedback').textContent=e.message}
+ clearTimeout(polling);if(!$('ingest').hidden)polling=setTimeout(jobsList,2500)
+}
+async function showEvidence(){
+ const table=$('retrievalScores')
+ try{
+  const {catalog,budget,retrieval}=await api('/api/evidence')
+  $('catalogSize').textContent=catalog.videos+' 个视频 · '+catalog.queries+' 条查询'
+  table.replaceChildren()
+  const header=node('tr',table)
+  for(const label of ['指标','对照方法','对照结果','新方法','结果'])node('th',header,label)
+  function pair(label,base,a,method,b){
+   const row=node('tr',table)
+   for (const v of [label,base,a.pct.toFixed(2)+'%',method])node('td',row,v)
+   node('td',row,b.pct.toFixed(2)+'%',b.pct>a.pct?'best':'')
+  }
+  for (const [k,label] of [['video@1','首个视频正确'],['joint@1','首个视频与时段均正确'],['joint@3','前三个视频内有正确时段']]){
+   const x=catalog.metrics[k];pair(label,'分段最大相似度',x.before,'多尺度重排',x.after)
+  }
+  const p=budget.equal_budget,r=retrieval.by_input
+  pair('已知视频 · 同预算命中','分差规则',p.small_margin,'MLP 回看策略',p.mlp)
+  pair('80 条英文检索 · 首轮覆盖','4-shot',r.fewshot.covered,'LoRA',r.sft.covered)
+  $('metricScope').textContent='时间段命中要求 IoU ≥ 0.5。前三行从全库查找指定视频，后两行已知目标视频。以上指标均不衡量最终回答的正确率。'
+ }catch(e){$('metricScope').textContent=e.message}
+}
+$('bench').onclick=async()=>{
+ show('bench');showEvidence();if(allCases.length)return
+ const {mean}=await (await fetch('/api/report')).json()
+ $('metrics').replaceChildren()
+ for(const [key,name] of Object.entries({fixed:'CLIP 固定窗口',adaptive:'CLIP 自适应窗口',region:'相关性模型',joint:'相关性 + 边界',rank:'联合模型 + 难负样本'})){
+ const tr=node('tr',$('metrics'));node('td',tr,name)
+ for(const [k,v] of Object.entries(mean[key]))node('td',tr,v.toFixed(2),v===Math.max(...Object.values(mean).map(x=>x[k]))?'best':'')
+ }
+ allCases=await (await fetch('/api/cases')).json();filter()
+}
+function filter(){
+ const k=$('filter').value
+ filtered=allCases.filter(({iou:[a,b]})=>({loss:a>=.5&&b<.5,win:a<.5&&b>=.5,bad:a<.5&&b<.5,all:true})[k])
+ shown=0;$('cases').replaceChildren();$('count').textContent='命中阈值 0.5　·　'+filtered.length+' 条';more()
+}
+function more(){
+ for(const c of filtered.slice(shown,shown+10)){
+ const card=node('div',$('cases'),undefined,'case');node('div',card,'#'+c.qid+'　'+c.query)
+ for(const [name,spans,color,v] of [['标注',c.relevant_windows,'#dce1e7',null],['自适应',[c.base],'#7cb5ff',c.iou[0]],['联合模型',[c.joint],'#ccf77d',c.iou[1]]]){
+ const row=node('div',card,name,'bars'),track=node('div',row,undefined,'strip')
+ for(const [a,b] of spans){const s=node('b',track);s.style.cssText='left:'+100*a/c.duration+'%;width:'+100*(b-a)/c.duration+'%;background:'+color;s.title=a+'–'+b+' s'}
+ node('span',row,v===null?c.duration+' s':v.toFixed(3))
+ }}
+ shown+=10;$('more').hidden=shown>=filtered.length
+}
+$('more').onclick=more;$('filter').onchange=filter
+
+const qa=$('qaPlayer'),selection=$('qaVideo')
+let qaEnd=Infinity,runNo=0
+qa.ontimeupdate=()=>{if(qa.currentTime>=qaEnd){qa.pause();qaEnd=Infinity}}
+function resetQA(){
+ runNo++;qaEnd=Infinity;qa.pause();$('ask').disabled=false
+ $('steps').replaceChildren();$('citation').replaceChildren()
+ $('answerTitle').textContent='视频回答';$('runtimeInfo').textContent=''
+ $('answer').textContent=selection.value?'选择本地视频，用中文或英文描述你想了解的画面。':'请先在视频入库页添加一个 MP4。'
+ if(selection.value==='library'){
+  qa.removeAttribute('src');qa.load()
+  $('answer').textContent='描述一个具体事件。系统将检索本地库，并在答复中标出视频名称与时间段。'
+ }else if(selection.value)qa.src='/api/videos/'+selection.value
+}
+async function loadQA(){
+ const prev=selection.value,items=await api('/api/videos')
+ selection.replaceChildren()
+ for(const t of items)node('option',selection,t.name).value=t.id
+ if(items.length)node('option',selection,'搜索整个本地视频库').value='library'
+ if(items.some(t=>t.id===prev)||items.length&&prev==='library')selection.value=prev
+ if(!prev||prev!==selection.value)resetQA()
+}
+selection.onchange=resetQA
+$('planner').onchange=resetQA
+$('agentTab').onclick=()=>{show('agentTab');loadQA()}
+for(const btn of $('suggestions').children)btn.onclick=()=>{$('question').value=btn.textContent}
+function traceStep(t){
+ const el=node('li',$('steps'))
+ const main=({bind:'按预算选段',library_search:'跨视频召回与重排',planner:'工具规划 · '+(t.mode==='sft'?'微调后':'微调前'),translate:'视觉检索词翻译',plan:'意图路由',insufficient:'检索纠错',truncated:'缩短画面描述后重试',search:'片段检索',overview:'全片采样',inspect_frames:'原帧回看',decide:'证据判断',verify:'根据引用复核回答',abstain:'证据不足',finish:'生成引用'})[t.tool]
+ node('strong',el,main)
+ const action={search:'按事件搜索',overview:'查看概览',unsupported:'超出视觉范围',finish:'引用并回答',rewrite:'改写检索词',inspect_next:'回看下一候选',abstain:'拒绝推断'}
+ let msg=t.reason||action[t.action||t.route]||''
+ if(t.tool==='planner'){
+   el.style.overflowWrap='anywhere'
+   msg=(t.fallback?'已回退 · '+t.reason:'校验通过')+' · '+t.ms+' ms '+(t.observation?'候选 '+t.observation.ranked_ids.join(' / ')+' · 取前 '+t.observation.review_k+' 个 ':'')+t.raw
+ }
+ if(t.tool==='bind')msg='程序按顺序取前 '+t.ids.length+' 段 · '+t.ids.join(' / ')+' 秒'
+ if(t.tool==='library_search')msg=t.query+' · 搜索 '+t.searched+' 个视频 · '+t.hits.map(x=>x.name).join(' → ')
+ if(t.tool==='translate')msg=t.query
+ if(t.tool==='search')msg=t.query+' · '+t.candidates+' 个候选，首选回看 '+t.review_budget+' 个'
+ if(t.tool==='verify')msg=t.refs.join(' / ')+' · '+(t.supported==='yes'?'可回答':'证据不足')
+ if(t.tool==='overview')msg='全片均分为三段'
+ if(t.evidence)msg=t.evidence.map(e=>e.id+' '+(e.video_name||'')+' '+fmt(e.span[0])+' – '+fmt(e.span[1])).join(' / ')
+ node('small',el,msg)
+}
+$('askForm').onsubmit=async ev=>{
+ ev.preventDefault();if(!selection.value||$('ask').disabled)return
+ const seq=++runNo
+ $('ask').disabled=true;qa.pause();qaEnd=Infinity
+ $('answerTitle').textContent='正在分析';$('citation').replaceChildren();$('steps').replaceChildren()
+ $('answer').textContent='正在调用本地模型，请稍候…';$('runtimeInfo').textContent=''
+ try{
+ const a=await api('/api/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:$('question').value,video_id:selection.value,planner:$('planner').value})})
+ if(seq!==runNo)return
+ $('answerTitle').textContent=a.status==='answered'?'视频回答':'暂不作答'
+ $('answer').textContent=a.answer
+ a.trace.forEach(traceStep)
+ $('runtimeInfo').textContent='回看 '+a.reviewed+' 段 · '+(a.ms/1000).toFixed(2)+' 秒 · 视觉模型输入 '+a.usage.prompt_tokens+' / 输出 '+a.usage.completion_tokens+' tokens'
+ for(const cite of a.citations){
+ const [l,r]=cite.span
+ const seekTo=()=>{const url='/api/videos/'+cite.video_id;if(qa.getAttribute('src')!==url)qa.src=url;qa.currentTime=l}
+ if(cite===a.citations[0])seekTo()
+ const b=node('button',$('citation'),'▷ 回放 '+cite.id+'　'+cite.video_name+'　'+fmt(l)+' – '+fmt(r))
+ b.onclick=()=>{seekTo();qaEnd=r;qa.play()}
+ node('p',$('citation'),'取帧位置　'+cite.frames.join(' / ')+' 秒')
+ const box=node('details',$('citation'));node('summary',box,'查看模型对三帧的独立描述')
+ cite.observations.forEach((desc,i)=>node('p',box,fmt(cite.frames[i])+'　'+desc))
+ }
+ }catch(err){if(seq===runNo){$('answerTitle').textContent='未能完成';$('answer').textContent=err.message}}
+ finally{if(seq===runNo)$('ask').disabled=false}
+}
+let replayData
+const modes={base:'原模型',fewshot:'原模型 + 4 条示例',sft:'LoRA 微调后'}
+function renderSample(){
+ const idx=Number($('samples').value)
+ const logs=replayData.logs, r=logs.sft[idx]
+ $('sampleInfo').replaceChildren();$('outputs').replaceChildren()
+ node('h2',$('sampleInfo'),r.question)
+ if(r.obs)node('p',$('sampleInfo'),'QVHighlights #'+r.qid+'　检索候选（秒） '+r.obs.ranked_ids.join(' / ')+'　要求回看前 '+r.obs.review_k+' 段')
+ const gold=node('pre',$('sampleInfo'),r.steps.map((v,i)=>'目标 '+(i+1)+'  '+JSON.stringify(v.gold)).join('\n'))
+ gold.id='reference'
+ for(const [k,title] of Object.entries(modes)){
+  const card=node('div',$('outputs'),undefined,'box')
+  node('h2',card,title)
+  logs[k][idx].steps.forEach((step,i)=>{
+   const mark=node('p',card,'步骤 '+(i+1)+(step.exact?'　✓ 匹配':'　× 未匹配'))
+   mark.style.color=step.exact?'var(--lime)':'#ffb495'
+   node('pre',card,step.raw||'（空输出）')
+  })
+ }
+}
+function filterSamples(){
+ const sel=$('samples'),kind=$('subset').value,logs=replayData.logs
+ sel.replaceChildren()
+ const good=r=>r.steps.every(s=>s.exact)
+ logs.sft.forEach((r,i)=>{
+  if(kind==='fail'&&good(r)||kind==='recover'&&(!good(r)||good(logs.fewshot[i]))||kind==='inspect'&&!r.obs)return
+  node('option',sel,(i+1)+'  '+r.question).value=i
+ })
+ if(sel.length)renderSample()
+}
+$('samples').onchange=renderSample
+$('subset').onchange=filterSamples
+for(const [id,delta] of [['prevSample',-1],['nextSample',1]])$(id).onclick=()=>{
+ const sel=$('samples')
+ if(!sel.length)return
+ sel.selectedIndex=(sel.selectedIndex+delta+sel.length)%sel.length;renderSample()
+}
+$('tuning').onclick=async()=>{
+ show('tuning')
+ if(replayData)return
+ try{
+  replayData=await api('/api/sft')
+  const head=node('tr',$('scores'))
+  for(const t of ['离线指标',...Object.values(modes)])node('th',head,t)
+  for(const [k,label] of Object.entries({route:'首步工具选择',first_call:'首步工具与参数',inspect_oracle:'给定检索结果的回看调用',two_step:'两步全部匹配',exact_call:'全部调用逐步匹配'})){
+   const tr=node('tr',$('scores'));node('td',tr,label)
+   for(const m of Object.keys(modes)){
+    const v=replayData.metrics[m][k]
+    node('td',tr,v.hits+'/'+v.n+' · '+v.pct.toFixed(2)+'%',m==='sft'?'best':'')
+   }
+  }
+  $('sftNote').textContent='120 条留出轨迹，其中 80 条含回看。均采用贪心解码，未计入程序回退。四条示例取自训练集。'
+  filterSamples()
+ }catch(e){$('sftNote').textContent=e.message}
+}
+
+loadQA()
+if(location.hash==='#sft')$('tuning').click()
+if(location.hash==='#evidence')$('bench').click()
+</script>
+</html>
