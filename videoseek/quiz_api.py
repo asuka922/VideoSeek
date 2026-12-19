@@ -20,6 +20,7 @@ ROOT = Path("data/qa/videos")
 
 
 class Question(BaseModel):
+    policy: Literal["always", "risk"] = "always"
     video_id: str = Field(pattern="^(?:[a-f0-9]{64}|library)$")
     query: str = Field(min_length=1, max_length=320)
     options: list[str] = Field(min_length=2, max_length=4)
@@ -108,7 +109,7 @@ def endpoints(get_engine):
     def live(body: Question):
         try:
             return quiz(
-                get_engine(), body.video_id, body.query, body.options
+                get_engine(), body.video_id, body.query, body.options, body.policy
             )
         except KeyError as e:
             raise HTTPException(404, "视频不存在") from e
@@ -126,12 +127,12 @@ def endpoints(get_engine):
         return FileResponse(resolve(case_id, source)[1], media_type="video/mp4")
 
     @api.post("/api/qa-eval/{case_id}/retry")
-    def retry(case_id: int):
+    def retry(case_id: int, policy: Literal["always", "risk"] = "always"):
         row, path = resolve(case_id, "target")
         if not SLOTS.acquire(blocking=False):
             raise Busy()
         try:
-            return answer_file(path, row["q"], row["opts"])
+            return answer_file(path, row["q"], row["opts"], policy=policy)
         except (OSError, ModelUnavailable, ValueError) as e:
             raise HTTPException(503, "无法完成推理，请检查本地视频与模型") from e
         finally:

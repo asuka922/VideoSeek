@@ -13,7 +13,7 @@ import torch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qa import runtime
+from qa import risk, runtime
 from qa.fit import MODEL, OUT, predict
 from qa.prepare import ROOT, components, partition, read, sources
 from qa.review import review
@@ -79,6 +79,25 @@ class TestProtocol(unittest.TestCase):
         mask = torch.tensor([[True, True, False, False]])
         self.assertEqual(predict(x, mask, {"coef": [1.0]}).argmax().item(), 0)
 
+    def test_skip_means_no_second_call(self):
+        self.assertFalse(any(name.startswith("second") for name in risk.FEATURES))
+        with (
+            patch("qa.runtime.frame_strip", return_value=("picture", [1, 2, 3])),
+            patch("qa.runtime.predict", return_value={"pick": 1}) as initial,
+            patch("qa.runtime.inspect", return_value=(None, None, None, "grid")),
+            patch("qa.runtime.decide", return_value=(0.01, False)),
+            patch("qa.runtime.review") as second,
+            patch("qa.runtime.verifier") as verifier,
+        ):
+            reply = runtime.answer_file("v", "q", ["a", "b"], {}, policy="risk")
+        initial.assert_called_once()
+        second.assert_not_called()
+        verifier.assert_not_called()
+        self.assertEqual(
+            (reply["base"], reply["selected"], reply["vlm_calls"]), (1, 1, 1)
+        )
+        self.assertIsNone(reply["dense"])
+
     def test_failed_request_releases_slot(self):
         with (
             patch("qa.runtime.encode_phrases", side_effect=ValueError("missing")),
@@ -109,17 +128,18 @@ class TestQuizRoutes(unittest.TestCase):
                 {"video_id": "../a.mp4"},
                 {"options": ["<|user|>", "abc"]},
                 {"query": "  "},
+                {"policy": "wrong"},
             ):
                 self.assertEqual(
                     self.client.post("/api/quiz", json=good | bad).status_code, 422
                 )
             run.assert_not_called()
             self.assertEqual(
-                self.client.post("/api/quiz", json=good).json(),
+                self.client.post("/api/quiz", json=good | {"policy": "risk"}).json(),
                 {"selected": 0},
             )
             run.assert_called_once_with(
-                None, "library", "which?", ["first", "second"]
+                None, "library", "which?", ["first", "second"], "risk"
             )
 
     def test_retry_excludes_annotations_and_restricts_video(self):
@@ -147,16 +167,16 @@ class TestQuizRoutes(unittest.TestCase):
             )
             self.assertEqual(self.client.get(url + "video/other").status_code, 422)
             self.assertEqual(
-                self.client.post(url + "retry").status_code, 200
+                self.client.post(url + "retry?policy=risk").status_code, 200
             )
-            run.assert_called_once_with(path, row["q"], row["opts"])
+            run.assert_called_once_with(path, row["q"], row["opts"], policy="risk")
             self.assertEqual(self.client.post("/api/qa-eval/2/retry").status_code, 404)
             row["video"] = "../invalid"
             self.assertEqual(self.client.get(url + "video/target").status_code, 404)
 
 
 @unittest.skipUnless(
-    (ROOT / "manifest.json").exists() and (OUT / "audit.json").exists(),
+    (ROOT / "manifest.json").exists() and (OUT / "budget.jsonl").exists(),
     "Local TempCompass data required",
 )
 class TestArchivedQA(unittest.TestCase):
@@ -248,6 +268,29 @@ class TestArchivedQA(unittest.TestCase):
             self.assertEqual(
                 sum(r["rank_" + route] <= 5 for r in data),
                 report["video_" + route + "_r5"],
+            )
+
+    def test_budget_is_matched(self):
+        budget = rows("budget")
+        report = summary("budget")
+        model = json.loads(risk.MODEL.read_bytes())
+        self.assertEqual(
+            report["risk_model_sha256"],
+            hashlib.sha256(risk.MODEL.read_bytes()).hexdigest(),
+        )
+        self.assertEqual(
+            sum(r["review"] for r in budget),
+            sum(r["confidence_review"] for r in budget),
+        )
+        self.assertEqual(
+            len(budget) + sum(r["review"] for r in budget),
+            report["risk"]["total_vlm_calls"],
+        )
+        for route, row in zip(budget, self.replay, strict=True):
+            self.assertEqual(route["id"], row["id"])
+            self.assertEqual(route["review"], route["risk"] >= model["threshold"])
+            self.assertEqual(
+                route["pick"], row["selected"] if route["review"] else row["base"]
             )
 
 

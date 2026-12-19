@@ -12,6 +12,7 @@ from videoseek.video_agent import SLOTS
 
 from .motion import frame_vectors, inspect, sample
 from .review import review
+from .risk import decide
 from .signals import NAMES, encode_phrases, make, phrases
 from .vision import frame_strip, predict
 
@@ -39,15 +40,30 @@ def rank_bank(ids, matrix, q, opts, vectors, expand):
     return [ids[i] for i in np.argsort(-sim, kind="stable")]
 
 
-def answer_file(path, q, opts, vectors=None):
+def answer_file(path, q, opts, vectors=None, *, policy="always"):
     if vectors is None:
         vectors = encode_phrases(phrases(q, opts))
     image, frames = frame_strip(path)
     first = predict(image, q, opts)
     vec, flow, ts, grid = inspect(path)
+    risk = None
+    if policy == "risk":
+        risk, needs_review = decide(q, opts, vectors, vec, flow, first)
+        if not needs_review:
+            return {
+                "risk": risk,
+                "vlm_calls": 1,
+                "base": first["pick"],
+                "dense": None,
+                "selected": first["pick"],
+                "scores": None,
+                "frames": frames,
+                "review": [],
+            }
     dense = review(grid, q, opts)
     out = corrected(q, opts, vectors, vec, flow, first, dense, verifier())
     return {
+        "risk": risk,
         "vlm_calls": 2,
         "base": first["pick"],
         "dense": dense["pick"],
@@ -64,7 +80,7 @@ def local_frames(path, mtime, size):
     return frame_vectors(sample(path)[0])
 
 
-def quiz(engine, key, q, opts):
+def quiz(engine, key, q, opts, policy="always"):
     if not SLOTS.acquire(blocking=False):
         raise Busy()
     try:
@@ -95,7 +111,7 @@ def quiz(engine, key, q, opts):
             "video_id": key,
             "video_name": entry["name"],
             "routes": routes,
-            **answer_file(entry["file"], q, opts, vectors),
+            **answer_file(entry["file"], q, opts, vectors, policy=policy),
         }
     finally:
         SLOTS.release()

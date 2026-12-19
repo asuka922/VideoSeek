@@ -147,6 +147,7 @@ nav{flex-wrap:wrap;gap:6px}.row button,.action{background:var(--lime);color:#182
 <select id="quizVid" aria-label="自测视频"></select>
 <input required id="quizStem" maxlength="320" aria-label="英文题目" placeholder="What is happening in the video?">
 <textarea required id="quizChoices" aria-label="候选答案" placeholder="每行输入一个英文选项，共 2–4 个，不需要 A/B/C 前缀"></textarea>
+<select id="quizPolicy" aria-label="自测复查策略"><option value="always">每题复查</option><option value="risk">按初答风险复查</option></select>
 <button id="quizSubmit" type="submit" class="action">运行自测</button>
 <div id="quizOutput" aria-live="polite"></div>
 <video hidden id="quizPlayer" controls playsinline style="max-width:560px;margin-top:10px"></video>
@@ -165,6 +166,7 @@ nav{flex-wrap:wrap;gap:6px}.row button,.action{background:var(--lime);color:#182
 <small id="trialType"></small><h2 id="trialStem"></h2><ol type="A" id="trialOptions"></ol>
 <div id="trialVotes"></div>
 <details><summary>哪些信号改变了选项分数？</summary><div id="trialExplain"></div></details>
+<select id="trialPolicy" aria-label="重跑复查策略"><option value="always">每题复查</option><option value="risk">按初答风险复查</option></select>
 <button id="trialRetry" class="action">用标注视频重新推理</button><p id="trialResult" aria-live="polite"></p>
 </div></div>
 <details class="box"><summary>题型分解、消融与限制</summary><div class="nowrap"><table id="labMetrics"></table></div>
@@ -555,8 +557,8 @@ $('trialRetry').onclick=async()=>{
  runningTrial=true;$('trialRetry').disabled=true
  $('trialResult').textContent='从原视频重新抽帧并推理…'
  try{
-  const x=await api('/api/qa-eval/'+row.id+'/retry',{method:'POST'})
-  const detail='复查 '+letter(x.dense)
+  const x=await api('/api/qa-eval/'+row.id+'/retry?policy='+$('trialPolicy').value,{method:'POST'})
+  const detail=x.dense===null?'跳过复查':'复查 '+letter(x.dense)
   if(chosenRow===row)$('trialResult').textContent='现场初答 '+letter(x.base)+'，'+detail+'，最终 '+letter(x.selected)+'。视觉调用 '+x.vlm_calls+' 次。'+(x.selected===row.selected?'与全量复查存档一致。':'与全量复查存档不同。')
  }catch(e){if(chosenRow===row)$('trialResult').textContent=e.message}
  finally{runningTrial=false;$('trialRetry').disabled=false}
@@ -569,10 +571,10 @@ $('newQuiz').onsubmit=async ev=>{
  $('quizSubmit').disabled=true;output.textContent='本地模型推理中…'
  const player=$('quizPlayer');player.pause();player.hidden=true
  try{
-  const res=await api('/api/quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:$('quizStem').value,options:choices,video_id:$('quizVid').value})})
+  const res=await api('/api/quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:$('quizStem').value,options:choices,video_id:$('quizVid').value,policy:$('quizPolicy').value})})
   output.replaceChildren()
   node('p',output,res.routes?'原检索 '+res.routes.stem+' → 扩展检索 '+res.routes.expanded:res.video_name)
-  node('p',output,'初答 '+choices[res.base]+'　·　'+'复查 '+choices[res.dense]+'　·　视觉调用 '+res.vlm_calls+' 次')
+  node('p',output,'初答 '+choices[res.base]+'　·　'+(res.dense===null?'跳过复查':'复查 '+choices[res.dense])+'　·　视觉调用 '+res.vlm_calls+' 次')
   node('strong',output,'最终选择　'+choices[res.selected])
   player.src='/api/videos/'+res.video_id;player.hidden=false
  }catch(e){output.textContent=e.message}
