@@ -1,0 +1,131 @@
+{
+  "qvhighlights": {
+    "videos": 1519,
+    "queries": 1550,
+    "temporal_pct": {
+      "adaptive": {
+        "R1@0.5": 60.129,
+        "R1@0.7": 43.613,
+        "mIoU": 57.46
+      },
+      "region": {
+        "R1@0.5": 65.484,
+        "R1@0.7": 48.71,
+        "mIoU": 61.384
+      },
+      "joint": {
+        "R1@0.5": 65.72,
+        "R1@0.7": 50.925,
+        "mIoU": 62.097
+      }
+    },
+    "retrieval_hits": {
+      "video@1": {
+        "before": 456,
+        "after": 516
+      },
+      "joint@1": {
+        "before": 335,
+        "after": 369
+      }
+    }
+  },
+  "tool_replay": {
+    "base": {
+      "route": {
+        "hits": 56,
+        "n": 120
+      },
+      "first_call": {
+        "hits": 2,
+        "n": 120
+      },
+      "two_step": {
+        "hits": 0,
+        "n": 80
+      }
+    },
+    "four_shot": {
+      "route": {
+        "hits": 98,
+        "n": 120
+      },
+      "first_call": {
+        "hits": 62,
+        "n": 120
+      },
+      "two_step": {
+        "hits": 9,
+        "n": 80
+      }
+    },
+    "sft": {
+      "route": {
+        "hits": 116,
+        "n": 120
+      },
+      "first_call": {
+        "hits": 115,
+        "n": 120
+      },
+      "two_step": {
+        "hits": 79,
+        "n": 80
+      }
+    }
+  },
+  "tempcompass_project_split": {
+    "known_video": {
+      "base": {
+        "hits": 248,
+        "total": 417
+      },
+      "dense": {
+        "hits": 232,
+        "total": 417
+      },
+      "combined": {
+        "hits": 245,
+        "total": 417
+      },
+      "selected": {
+        "hits": 268,
+        "total": 417
+      }
+    },
+    "selected_minus_base": {
+      "delta_pp": 4.796,
+      "cluster_ci95_pp": [
+        -3.515,
+        11.868
+      ],
+      "improved": 59,
+      "regressed": 39
+    },
+    "gallery": {
+      "questions": 417,
+      "videos": 100,
+      "video_before_r1": 84,
+      "video_after_r1": 123,
+      "joint_original": 43,
+      "joint_base": 66,
+      "joint_selected": 87
+    },
+    "known_video_http": {
+      "always": {
+        "questions": 417,
+        "correct": 268,
+        "total_calls": 834,
+        "p50_ms": 759.5,
+        "p95_ms": 1355.9
+      },
+      "risk": {
+        "questions": 417,
+        "correct": 268,
+        "total_calls": 673,
+        "p50_ms": 686.9,
+        "p95_ms": 1230.4
+      }
+    }
+  }
+}
