@@ -1,8 +1,8 @@
 """Observation and verification share only the frames actually acquired for this task."""
 
-import itertools
 import re
 
+from videoseek import controls
 from videoseek.evidence import finish, proof, stop
 from videoseek.video_agent import TEXT, enum
 
@@ -99,6 +99,23 @@ def observe(call, question, frames, ocr, picture, previous):
     )
 
 
+def optical(state, ocr):
+    """Return literal text for review cards. Never use it as independent visual agreement."""
+    mode = state["request"].get("screen_reader", "vlm")
+    if not state["screen"] or mode == "vlm":
+        return None
+    if mode == "auto":
+        if not any(ocr) or state["goal"] not in GOALS:
+            return None
+        reliable = sum(w["confidence"] >= 0.85 for items in ocr for w in items)
+        if reliable < 3:
+            return None
+    result = {"need": "more"}
+    for key, lines in zip(SLOTS, ocr, strict=True):
+        result[key] = " · ".join(v["text"] for v in lines) or "未识别到文字"
+    return result
+
+
 def timeline(views):
     rows = []
     for view in views:
@@ -110,6 +127,7 @@ def timeline(views):
                     "id": view["id"] + "." + str(i + 1),
                     "video": view["video_id"],
                     "caption": view["observations"][i],
+                    "reader": view.get("reader", "vlm"),
                     "lines": [v["text"] for v in view["ocr"][i]],
                     "regions": view["ocr"][i],
                 }
@@ -127,12 +145,40 @@ def is_result(text):
     )
 
 
+def form_pairs(regions):
+    """Pair boxes by layout, independently of the OCR engine's line ordering."""
+    for left in regions:
+        x1, y1, x2, y2 = left["bbox"]
+        height = max(1, y2 - y1)
+        choices = []
+        for right in regions:
+            if right is left:
+                continue
+            u1, v1, _u2, v2 = right["bbox"]
+            if v2 - v1 < 0.7 * height:
+                continue
+            below = abs(u1 - x1) <= height * 1.6 and 0 <= v1 - y2 <= height * 1.8
+            beside = abs(v1 - y1) < 0.6 * height and 0 <= u1 - x2 < 6 * height
+            if below or beside:
+                # Use edge distance to the label, plus alignment error. An unrelated
+                # OCR line in another column does not break a label/value pair.
+                distance = (
+                    (v1 - y2 + abs(u1 - x1)) if below else (u1 - x2 + abs(v1 - y1))
+                )
+                choices.append((distance, right))
+        if choices:
+            best = min(distance for distance, _ in choices)
+            winners = [item for distance, item in choices if distance == best]
+            if len(winners) == 1:
+                yield left, winners[0]
+
+
 def target_values(rows, question):
-    """Find a visible label and the neighboring value, without crossing UI columns."""
+    """Use only an unambiguous spatial neighbour, even when OCR lines are reordered."""
     labels = {}
     for row in rows:
         regions = row["regions"]
-        for left, right in itertools.pairwise(regions):
+        for left, right in form_pairs(regions):
             label = left["text"].rstrip("：:")
             value = right["text"]
             if not 2 <= len(label) <= 18 or label not in question or value in question:
@@ -144,33 +190,21 @@ def target_values(rows, question):
                 or PENDING.search(value)
             ):
                 continue
-            if min(left["confidence"], right["confidence"]) < 0.80:
+            confidence = min(left["confidence"], right["confidence"])
+            if confidence < 0.80:
                 continue
-            x1, y1, x2, y2 = left["bbox"]
-            u1, v1, _u2, v2 = right["bbox"]
-            height = max(1, y2 - y1)
-            below = abs(u1 - x1) <= height * 1.6 and 0 <= v1 - y2 <= height * 1.8
-            beside = abs(v1 - y1) < 0.6 * height and 0 <= u1 - x2 < 6 * height
-            if (below or beside) and v2 - v1 >= 0.7 * height:
-                labels.setdefault(label, []).append((value, row))
+            if row.get("reader") == "ocr" and (
+                confidence < 0.88 or not controls.reliable_field(question, label, value)
+            ):
+                continue
+            labels.setdefault(label, []).append((value, row))
     return labels
 
 
 def compatible(rows, question, field):
     """An explicit object identifier change is a veto, even inside one recording."""
-    ids = []
-    for row in rows:
-        joined = " ".join(row["lines"])
-        marks = set(
-            re.findall(
-                r"(?:编号|单号|ID|Order)\s*[:：#]?\s*([A-Za-z0-9-]{3,})",
-                joined,
-                re.IGNORECASE,
-            )
-        )
-        if marks:
-            ids.append(marks)
-    if len(ids) > 1 and not set.intersection(*ids):
+    ids = [codes for row in rows if (codes := controls.visible(row))]
+    if ids and (len(ids) != len(rows) or len(set.union(*ids)) != 1):
         return False
     shared = set.intersection(*(set(row["lines"]) for row in rows))
     return bool(
@@ -209,7 +243,16 @@ def terminal_words(rows, question):
         words = [
             w
             for w in row["lines"]
-            if is_result(w) and w not in question and len(w) <= 44
+            if is_result(w)
+            and w not in question
+            and len(w) <= 44
+            and (
+                row.get("reader") != "ocr"
+                or any(
+                    word["text"] == w and word["confidence"] >= 0.88
+                    for word in row["regions"]
+                )
+            )
         ]
         # Collapse a status duplicated in an explanatory sentence in the SAME frame.
         # Keep independent messages and any conflicting statuses for verification.
@@ -237,6 +280,9 @@ def guide(state, view):
     rows = timeline([v for v in state["evidence"] if v["video_id"] == view["video_id"]])
     question = state["question"]
     goal = state["goal"]
+    rows = controls.relevant(rows, question)
+    if not rows:
+        return "more", None
     labels = target_values(rows, question)
     results = terminal_words(rows, question)
     if goal == "result" and len({w for w, _ in results}) == 1:
@@ -253,7 +299,9 @@ def guide(state, view):
         # termination requires independent corroboration of both the label and the value.
         field = max(labels, key=question.rfind)
         v, r = labels[field][0]
-        if not confirms(r) and field in r["caption"] and v in r["caption"]:
+        if not confirms(r) and (
+            r.get("reader") == "ocr" or (field in r["caption"] and v in r["caption"])
+        ):
             return "enough", r["at"]
     if goal == "combined" and results:
         end = results[-1][1]["at"]
@@ -264,6 +312,8 @@ def guide(state, view):
         ):
             return "enough", end
         return "earlier", end
+    if controls.ids(question):
+        return controls.direction(rows, goal, labels, results, confirms, IN_FLIGHT)
     if progress:
         if goal in ("change", "first"):
             return "earlier", progress[0]
@@ -299,13 +349,16 @@ def chronological(state, labels, results, prefix):
         # Prefer a corroborated value and a label explicitly requested in the question.
         return (
             len({w for w, _ in series}) > 1,
-            any(w in r["caption"] for w, r in series),
+            any(r.get("reader") == "ocr" or w in r["caption"] for w, r in series),
             question.rfind(k),
         )
 
     field = max(labels, key=score)
     series = labels[field]
-    if not any(w in r["caption"] or field in r["caption"] for w, r in series):
+    if not any(
+        r.get("reader") == "ocr" or w in r["caption"] or field in r["caption"]
+        for w, r in series
+    ):
         return False
     if goal == "first":
         if confirms(series[0][1]):
@@ -359,6 +412,9 @@ def screen_proof(state, call, rows):
         if goal == "combined":
             preserve_partial(state, results, prefix)
         stop(state, "未在查看的帧中找到可以绑定到问题的表单字段。")
+        return
+    if state.get("request", {}).get("screen_reader") == "ocr":
+        stop(state, "界面文字不足以唯一核实所问字段和状态。")
         return
     options = list(
         dict.fromkeys(
@@ -524,8 +580,27 @@ def verify(state, call):
     if not state["screen"]:
         visual_proof(state, rows, call)
         return
-    if state["screen"] and state["goal"] in GOALS and any(r["lines"] for r in rows):
+    question = state["question"]
+    requested = controls.ids(question)
+    if len(requested) > 1:
+        stop(state, "请一次指定一个操作编号。")
+        return
+    rows = controls.relevant(rows, question)
+    if not rows:
+        stop(state, "已查看的帧中没有可唯一确认的目标编号。")
+        return
+    if (
+        not requested
+        and state["goal"] in GOALS
+        and len(set().union(*(controls.visible(r) for r in rows))) > 1
+    ):
+        stop(state, "画面包含多个操作对象，请补充要核对的编号。")
+        return
+    if state["goal"] in GOALS and any(r["lines"] for r in rows):
         screen_proof(state, call, rows)
+        return
+    if state["request"].get("screen_reader") == "ocr":
+        stop(state, "纯文字模式只能核对清晰可见的表单字段、变化和结果。")
         return
     lookup = {r["id"]: r for r in rows}
     refs = enum(["none", *lookup])

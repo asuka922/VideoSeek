@@ -84,7 +84,10 @@ class FlightCache:
 
 class Engine:
     def __init__(self, jobs):
+        from videoseek.screen import FrameText
+
         self.jobs = jobs
+        self.frame_text = FrameText()
         self.cache = FlightCache()
         self.model = None
         self.init = Lock()
@@ -111,7 +114,7 @@ class Engine:
         return Catalog.build({key: self.matrix(key) for key, _ in revision})
 
     def _moment_index(self, revision):
-        from localization.selector import dual_index
+        from localization.selector_index import dual_index
 
         return dual_index(
             {key: self.matrix(key) for key, _ in revision}, self.local(revision)

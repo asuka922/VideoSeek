@@ -45,7 +45,14 @@ def goal(question):
 def screen_mode(obj, question, entries):
     if obj["mode"] != "auto":
         return obj["mode"] == "screen"
-    if SCREEN.search(question):
+    if SCREEN.search(question) or (
+        re.search(r"编号|单号", question)
+        and (
+            OUTCOME.search(question)
+            or FIRST.search(question)
+            or CHANGE.search(question)
+        )
+    ):
         return True
     return (
         bool(entries)
@@ -203,6 +210,8 @@ def time_plan(entry, policy, look, budget, prev, need):
         unseen.sort()
     if policy == "adaptive" and taken and len(unseen) > 3:
         anchor = prev[-1].get("anchor")
+        if anchor is not None and need == "nearby":
+            return sorted(sorted(unseen, key=lambda t: abs(t - anchor))[:3]), "nearby"
         if anchor is not None and need in ("earlier", "later"):
             # Probe the closest unexplored states on the requested side of the observation.
             priority = sorted(

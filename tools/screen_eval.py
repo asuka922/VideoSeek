@@ -5,6 +5,8 @@ import json
 import time
 from pathlib import Path
 
+from filelock import FileLock
+
 from videoseek.jobs import Queue
 from videoseek.local_vlm import vlm
 from videoseek.retrieval import Engine
@@ -28,14 +30,32 @@ class PairLibrary:
 
 def index(folder, home=None):
     jobs = Queue(home or folder / "home-pts")
-    jobs.setup()
+    jobs.root.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
-    for video in sorted((folder / "videos").glob("*.mp4")):
-        with video.open("rb") as f:
-            jobs.submit(f, video.name)
-        while job := jobs.claim():
-            jobs.process(job)
-            assert jobs.entry(job["id"]), job
+    # Queue.setup resets interrupted jobs. Only one index builder may own it,
+    # including when different comparison scripts reuse the same media bank.
+    with FileLock(str(jobs.db) + ".lock", timeout=1800):
+        jobs.setup()
+        requested = set()
+        videos = sorted((folder / "videos").glob("*.mp4"))
+        for video in videos:
+            with video.open("rb") as f:
+                item = jobs.submit(f, video.name)
+            requested.add(item["id"])
+            if item["state"] == "failed":
+                jobs.retry(item["id"])
+            while job := jobs.claim():
+                jobs.process(job)
+                if not jobs.entry(job["id"]):
+                    raise RuntimeError("failed to index " + job["name"])
+        if (
+            not requested
+            or len(requested) != len(videos)
+            or set(jobs.library()) != requested
+        ):
+            raise ValueError(
+                "incomplete, duplicate or unexpected media in evaluation library"
+            )
     print(
         "indexed",
         len(jobs.library()),

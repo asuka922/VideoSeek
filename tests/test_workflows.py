@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from workflows.review import execute
-from workflows.server import ask_video
+from workflows.server import ReviewUsage, ask_video, start_review
 
 A = "a" * 64
 B = "b" * 64
@@ -72,6 +72,31 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         out = await self.run_step("start", query="cut", question="what?")
         self.assertEqual(out["status"], "empty")
         self.assertEqual(self.tool.await_count, 1)
+
+    async def test_text_review_can_be_retried_without_duplicating_the_task(self):
+        data = {
+            "task_id": "d" * 32,
+            "version": 1,
+            "status": "queued",
+            "stage": "plan",
+            "sources": [],
+            "usage": {"visual_calls": 0, "text_calls": 0, "frames": 0, "ocr_frames": 0},
+        }
+        with patch(
+            "workflows.server.request", new_callable=AsyncMock, return_value=data
+        ) as request:
+            result = await start_review(
+                "查看表单", screen_reader="ocr", request_key="q-1"
+            )
+            self.assertEqual(result.usage.ocr_cache_hits, 0)
+            self.assertEqual(request.await_args.kwargs["request_key"], "q-1")
+            self.assertEqual(request.await_args.args[1]["mode"], "screen")
+            self.assertEqual(request.await_args.args[1]["confirmation"], "always")
+            with self.assertRaises(ValueError):
+                await start_review("查看表单", screen_reader="ocr", mode="visual")
+            request.assert_awaited_once()
+        with self.assertRaises(ValueError):
+            ReviewUsage.model_validate({**data["usage"], "ocr_cache_hits": 1})
 
     async def test_reject_unbound_answer(self):
         result = {"status": "answered", "answer": "yes", "reviewed": 1, "citations": []}

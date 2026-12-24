@@ -85,6 +85,8 @@ def score(row, run):
         k: usage.get(k, 0)
         for k in (
             "ocr_frames",
+            "ocr_cache_hits",
+            "ocr_computed_pixels",
             "ocr_pixels",
             "pixels",
             "prompt_tokens",
@@ -129,6 +131,8 @@ def costs(rows):
         "visual_calls",
         "frames",
         "ocr_frames",
+        "ocr_cache_hits",
+        "ocr_computed_pixels",
         "pixels",
         "ocr_pixels",
         "prompt_tokens",

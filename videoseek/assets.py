@@ -51,12 +51,14 @@ GROUPS = {
     ],
     "adapter": ["tool-lora/adapter_config.json", "tool-lora/adapter_model.safetensors"],
     "quiz": ["qa-verifier.json", "qa-risk.json"],
+    "point": ["point.pt"],
 }
 TRAINED = ("locator", "moments", "files", "review", "adapter", "quiz")
 PROFILES = {
     "search": ["clip"],
     "quick": ["clip", "runner", "vlm"],
     "trained": list(TRAINED),
+    "point": ["point"],
     "full": list(GROUPS),
 }
 

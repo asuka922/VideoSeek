@@ -205,6 +205,11 @@
       "group": "quiz",
       "bytes": 2873,
       "sha256": "e47fda9ca88794ac8f414ab360c0d10b6cbfa20397c66296d75fe4656f981434"
+    },
+    "point.pt": {
+      "group": "point",
+      "bytes": 14661,
+      "sha256": "0aeda1c90611ac8b38c35f43d58b400bc24818516c614e3204415edd3468e8b4"
     }
   }
 }

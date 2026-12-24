@@ -6,14 +6,14 @@ Only synthetic input is rendered. No accounts, network, production database or u
 import argparse
 import hashlib
 import json
-import os
 from fractions import Fraction
 from pathlib import Path
 
 import av
 import cv2
 import numpy as np
-from playwright.sync_api import sync_playwright
+
+from tools.browser import chromium
 
 # One scenario per line. No wording or expected outcome is imported by the application.
 SCRIPTS = {
@@ -163,10 +163,7 @@ def make(root, split):
     videos = dest / "videos"
     videos.mkdir(parents=True, exist_ok=False)
     items = []
-    with sync_playwright() as driver:
-        browser = driver.chromium.launch(
-            headless=True, executable_path=os.getenv("VIDEOSEEK_BROWSER")
-        )
+    with chromium() as browser:
         page = browser.new_page(viewport={"width": 1024, "height": 640}, locale="zh-CN")
         page.goto(Path(__file__).with_name("screen_lab.html").resolve().as_uri())
         for n, cfg in enumerate(scripts(split)):
@@ -195,7 +192,6 @@ def make(root, split):
             full, cut = create(6), create(4)
             items.extend(questions(cfg, group, full, cut, times))
             print(group, len(items), flush=True)
-        browser.close()
     with (dest / "questions.jsonl").open("x", encoding="utf8") as f:
         for row in items:
             print(json.dumps(row, ensure_ascii=False), file=f)

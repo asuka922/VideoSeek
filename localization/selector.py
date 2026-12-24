@@ -2,46 +2,53 @@
 
 import hashlib
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
 
-from videoseek.catalog import Catalog
+from localization.selector_index import (
+    ARTIFACT,
+    FILES,
+    PER_FILE,
+    centered,
+    dual_index,
+    fused_scores,
+    similarities,
+)
 from videoseek.rerank import features as global_features
 from videoseek.video import LOCALIZER
 
-ARTIFACT = Path("models/selector.pt")
+# Keep the original import surface for the training and audit tools.
+__all__ = (
+    "ARTIFACT",
+    "BASE_DIM",
+    "FILES",
+    "FORMAT",
+    "PER_FILE",
+    "SLOTS",
+    "STEPS",
+    "STEP_DIM",
+    "MomentRanker",
+    "centered",
+    "describe",
+    "dual_index",
+    "fused_scores",
+    "objective",
+    "pack",
+    "rank",
+    "restore",
+    "similarities",
+    "with_prior",
+)
+
 FORMAT = 1
-FILES = 3
-PER_FILE = 2
 SLOTS = FILES * PER_FILE
 STEPS = 8
 # Per-candidate global, temporal and query-relative features. No source IDs or labels.
 BASE_DIM = 10 + 10 + 13
 STEP_DIM = 5
-
-
-def centered(text, centroid):
-    return text - 0.5 * centroid
-
-
-def dual_index(bank, narrow=None):
-    """10s preserves short events, 40s gives context, pooling uses the same 2s grid."""
-    return (narrow or Catalog.build(bank, 5)), Catalog.build(bank, 20)
-
-
-def similarities(catalog, text):
-    dots = np.einsum("ij,j->i", catalog.vectors, text)
-    return np.maximum.reduceat(dots, catalog.offsets)
-
-
-def fused_scores(index, text, centroid):
-    q = centered(text, centroid)
-    a, b = index
-    return (similarities(a, q) + similarities(b, q)) * 0.5
 
 
 def describe(matrix, text, centroid, retrieval_score, spans, relevance):

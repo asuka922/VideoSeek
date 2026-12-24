@@ -50,6 +50,12 @@ window.setup=(config)=>{
   const status=['', '', '尚未提交', pending, outcome, ''][state];
   document.querySelector('#nav').textContent='我的工作　 /　 '+step;
   document.querySelector('#intro').innerHTML='<h1>'+step+'</h1><div class="author"><div class="icon">'+actor[0]+'</div><div>'+actor+'<br><small>'+label+'</small></div></div>';
+  if(config.ticket && !board){
+   const ticket=document.createElement('div');
+   ticket.style.cssText='font-size:23px;letter-spacing:.8px;font-weight:600;margin:4px 0 10px';
+   ticket.textContent='编号 '+config.ticket;
+   document.querySelector('#intro').append(ticket);
+  }
   let body='';
   if(board)body='<p>'+ (state===0?title:'日程提醒')+'</p><p>未读通知　　04</p><p>我的收藏　　12</p>';
   if(state===1||state===2)body='<label>'+field+'</label><div class="value">'+(state===1?before:after)+'</div>';

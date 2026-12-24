@@ -33,10 +33,11 @@ def verify(root, reference, groups):
 
 def transfer(source, destination, reference):
     """Copy only known paths. Never replace a local model with different bytes."""
-    audit = verify(source, reference, TRAINED)
+    groups = (*TRAINED, "point") if "point.pt" in reference["files"] else TRAINED
+    audit = verify(source, reference, groups)
     if audit["failures"]:
         raise ValueError(audit["failures"])
-    names = [name for k in TRAINED for name in GROUPS[k]]
+    names = [name for k in groups for name in GROUPS[k]]
     for name in names:
         target = destination / name
         if target.exists() and sha(target) != reference["files"][name]["sha256"]:
@@ -48,7 +49,7 @@ def transfer(source, destination, reference):
         target.parent.mkdir(parents=True, exist_ok=True)
         with (source / name).open("rb") as inp, target.open("xb") as out:
             shutil.copyfileobj(inp, out)
-    report = verify(destination, reference, TRAINED)
+    report = verify(destination, reference, groups)
     if report["failures"]:
         raise ValueError(report["failures"])
     return report
@@ -76,7 +77,8 @@ def main():
             print(json.dumps(result, indent=2), file=f)
     elif args.action == "export":
         args.path.mkdir(parents=True, exist_ok=False)
-        table = manifest(groups=TRAINED)
+        groups = (*TRAINED, "point") if (models / "point.pt").is_file() else TRAINED
+        table = manifest(groups=groups)
         result = transfer(models, args.path, table)
         (args.path / "manifest.json").write_text(json.dumps(table, indent=2))
     else:

@@ -8,7 +8,8 @@ import re
 import threading
 import time
 import unicodedata
-from collections import Counter
+from collections import Counter, OrderedDict
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
@@ -76,6 +77,37 @@ def recognize(image, width=1280):
             if len(lines) >= 48:
                 break
     return lines, int(image.shape[0] * image.shape[1])
+
+
+class FrameText:
+    """Small per-engine OCR cache. A lookup still requires decoding exactly that frame."""
+
+    def __init__(self, limit=128):
+        self.limit = limit
+        self.lock = threading.Lock()
+        self.items = OrderedDict()
+
+    def read(self, revision, item):
+        if not self.limit or os.environ.get("VIDEOSEEK_OCR_CACHE") == "0":
+            return (*recognize(item.bgr), False)
+        buf = memoryview(item.bgr)
+        key = (
+            revision,
+            item.pts,
+            item.bgr.shape,
+            hashlib.sha256(buf if buf.c_contiguous else buf.tobytes()).digest(),
+        )
+        with self.lock:
+            if key in self.items:
+                self.items.move_to_end(key)
+                lines, pixels = self.items[key]
+                return deepcopy(lines), pixels, True
+        lines, pixels = recognize(item.bgr)
+        with self.lock:
+            self.items[key] = (deepcopy(lines), pixels)
+            while len(self.items) > self.limit:
+                self.items.popitem(last=False)
+        return lines, pixels, False
 
 
 def terms(text):

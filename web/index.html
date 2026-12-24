@@ -79,6 +79,7 @@
         <label>来源确认<select id="confirm"><option value="auto">有歧义时</option><option value="always">全库总是确认</option><option value="never">自动选择</option></select></label>
         <label>选段方式<select id="policy"><option value="adaptive">根据观察补看</option><option value="static">固定选段</option><option value="ranked">学习排序</option><option value="uniform">均匀取帧</option></select></label>
         <label>规划器<select id="planner"><option value="hybrid">混合路由</option><option value="original">Qwen3-VL</option><option value="sft">LoRA</option><option value="base">基座模型</option></select></label>
+        <label>录屏读取<select id="screenReader"><option value="auto">先读文字，必要时看图</option><option value="vlm">文字和视觉模型</option><option value="ocr">仅 OCR 表单核对</option></select></label>
         <label class="check"><input type="checkbox" id="early" checked>证据足够时停止</label>
       </div>
       <div class="compose">
@@ -98,6 +99,7 @@
       <div id="actions"></div>
       <div id="citations"></div>
       <p id="usage"></p>
+      <div id="demoNext" hidden></div>
       <details id="details"><summary>执行记录</summary><ol id="trace"></ol></details>
     </article>
   </section>

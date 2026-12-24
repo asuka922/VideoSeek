@@ -1,0 +1,14 @@
+# CPU-only recording demo. Resolve the same versions as the full environment.
+# Playwright is only needed to generate the samples, not to serve existing ones.
+-c requirements.txt
+av
+fastapi
+filelock
+numpy
+onnxruntime
+opencv-python-headless
+python-multipart
+rapidocr
+requests
+tokenizers
+uvicorn

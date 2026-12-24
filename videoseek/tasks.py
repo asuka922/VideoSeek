@@ -146,7 +146,10 @@ class Reviews:
                 ).fetchone()
                 if row:
                     original = response(row)
-                    if original["request"] != state["request"]:
+                    # Existing idempotency keys predate the optional text-only reader.
+                    if {"screen_reader": "vlm", **original["request"]} != state[
+                        "request"
+                    ]:
                         raise ValueError("请求标识已用于另一个问题。")
                     return original
             self.capacity(db)
@@ -284,7 +287,7 @@ class Reviews:
                     log.exception("review step failed, task=%s", state["task_id"])
                 # Retries start at the last committed step. Account separately for failed attempts.
                 diff = {
-                    k: round(v - previous["usage"][k], 3)
+                    k: round(v - previous["usage"].get(k, 0), 3)
                     for k, v in state["usage"].items()
                 }
                 previous.setdefault("failed_steps", []).append(

@@ -197,25 +197,39 @@ class Controller:
         started = time.perf_counter()
         items = media.read_at(obj["file"], plan["times"])
         times = [v.pts for v in items]
-        image, pixels = media.jpeg_strip(items)
         usage["decode_ms"] += elapsed(started)
         usage["frames"] += len(items)
-        usage["pixels"] += pixels
         ocr = [[] for _ in items]
         if state["screen"] and req["ocr"] and screen.bundled():
             tic = time.perf_counter()
             for i, item in enumerate(items):
-                ocr[i], size = screen.recognize(item.bgr)
+                if hasattr(self.engine, "frame_text"):
+                    ocr[i], size, reused = self.engine.frame_text.read(
+                        src["revision"], item
+                    )
+                else:
+                    ocr[i], size, reused = (*screen.recognize(item.bgr), False)
+                usage["ocr_cache_hits"] = usage.get("ocr_cache_hits", 0) + int(reused)
+                usage["ocr_computed_pixels"] = usage.get("ocr_computed_pixels", 0) + (
+                    0 if reused else size
+                )
                 usage["ocr_frames"] += 1
                 usage["ocr_pixels"] += size
             usage["ocr_ms"] += elapsed(tic)
         previous = state["evidence"][-1] if state["evidence"] else None
-        if state["screen"]:
-            out = verification.observe(
-                self.caller(state), state["question"], times, ocr, image, previous
-            )
-        else:
-            out = verification.blind(self.caller(state), state["question"], image)
+        out = verification.optical(state, ocr)
+        reader = "ocr" if out is not None else "vlm"
+        if out is None:
+            started = time.perf_counter()
+            image, pixels = media.jpeg_strip(items)
+            usage["pixels"] += pixels
+            usage["decode_ms"] += elapsed(started)
+            if state["screen"]:
+                out = verification.observe(
+                    self.caller(state), state["question"], times, ocr, image, previous
+                )
+            else:
+                out = verification.blind(self.caller(state), state["question"], image)
         if out.get("_truncated"):
             stop(state, "本次观察未完整返回，已保留调用记录。")
             return
@@ -232,6 +246,7 @@ class Controller:
             "span": [min(a, *times), min(src["duration"], max(b, max(times) + 0.001))],
             "proposal": plan["proposal"],
             "window": plan["window"],
+            "reader": reader,
             "observations": [out[k][:150] for k in verification.SLOTS],
             "need": out["need"],
             "ocr": ocr,
@@ -251,6 +266,7 @@ class Controller:
             state,
             "inspect_frames",
             evidence_id=view["id"],
+            reader=reader,
             action=plan["action"],
             after=plan["need"],
             need=view["need"],

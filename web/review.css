@@ -85,6 +85,9 @@ video {display:block;width:100%;height:100%;object-fit:contain;position:absolute
 .shots button {display:block;overflow:hidden;position:relative;border-radius:6px;text-align:left;font-size:12px;align-self:start}
 .shots img {display:block;width:100%;background:#0d1113;aspect-ratio:16/9;object-fit:contain;border-radius:6px}
 .shots time {display:inline-block;font:12px/1.8 Consolas,monospace;color:var(--lime)}
+.shots .cited img {outline:2px solid var(--lime);outline-offset:-2px}
+.shots .cited span {color:var(--ink)}
+#ingest button {margin-top:6px;color:var(--lime)}
 .shots span {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#c5ccd1;overflow-wrap:anywhere}
 .conversation>.head {margin-bottom:22px}
 .conversation h2 {font-size:19px}
@@ -116,6 +119,17 @@ input {accent-color:var(--lime)}
 #citations button span {min-width:0}
 #citations button b {font-family:Consolas,monospace;white-space:nowrap}
 #usage {margin:14px 0;font-size:12px}
+#empty #sample {margin:5px 0 0;padding:9px 15px;font-size:14px;background:var(--lime);color:#142309;font-weight:650}
+#empty #sample:hover {background:#dbffa3}
+#empty #sample svg {width:17px;height:17px;margin:0;stroke:currentColor;color:inherit}
+#empty #sample span {color:#325124;font-size:12px;font-weight:500}
+#empty.showcase>svg {width:min(26%,154px);margin:0}
+#demoNext {display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#demoNext button {font-size:13px;padding:8px 10px;color:var(--lime);border:1px solid #3d5134}
+@media (max-width:520px) {
+  #empty.showcase>svg {display:none}
+  #empty.showcase p {max-width:90%}
+}
 details {border-top:1px solid var(--line);padding:12px 0;color:var(--muted);font-size:13px}
 ol {margin:10px 0 0;padding-left:23px;line-height:2}
 dialog {border:1px solid #374047;background:#171b20;color:var(--ink);border-radius:16px;width:min(460px,92vw);padding:24px}

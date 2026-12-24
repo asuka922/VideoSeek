@@ -5,9 +5,11 @@
 !/.gitattributes
 !/README.md
 !/requirements.txt
+!/requirements-demo.txt
 !/checksums.json
 !/runtime.json
 !/start.cmd
+!/demo.cmd
 !/localization/
 !/localization/*.py
 !/qa/

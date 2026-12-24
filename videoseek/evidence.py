@@ -25,6 +25,7 @@ class Question(BaseModel):
     mode: Literal["auto", "screen", "visual"] = "auto"
     confirmation: Literal["auto", "always", "never"] = "auto"
     budget: Literal[3, 6, 9] = 6
+    screen_reader: Literal["vlm", "ocr", "auto"] = "auto"
     early_stop: bool = True
     ocr: bool = True
 
@@ -101,6 +102,8 @@ def create(body):
             "frames": 0,
             "pixels": 0,
             "ocr_frames": 0,
+            "ocr_cache_hits": 0,
+            "ocr_computed_pixels": 0,
             "ocr_pixels": 0,
             "ocr_ms": 0.0,
             "model_ms": 0.0,

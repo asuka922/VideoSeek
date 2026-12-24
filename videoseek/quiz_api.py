@@ -44,6 +44,24 @@ class Question(BaseModel):
         return v
 
 
+class GroundedQuestion(Question):
+    model_config = {"extra": "forbid"}
+    options: list[str] = Field(min_length=2, max_length=5)
+    policy: Literal["uniform", "clip", "point"] = "point"
+    budget: Literal[3, 6] = 6
+    attribution: Literal["reader", "clip", "point"] = "point"
+
+    @field_validator("options")
+    @classmethod
+    def clean_options(cls, values):
+        v = [" ".join(x.split()) for x in values]
+        if len({x.casefold() for x in v}) != len(v) or any(
+            not x or len(x) > 220 or "<|" in x for x in v
+        ):
+            raise ValueError("请给出 2–5 个不同且非空的选项")
+        return v
+
+
 def load(name):
     return json.loads((OUT / f"{name}.json").read_bytes())
 
@@ -86,7 +104,7 @@ def results():
         )
         return archive(revision)
     except (OSError, ValueError, KeyError) as exc:
-        raise HTTPException(503, "请先完成多视频问答评测与审计") from exc
+        raise HTTPException(503, "未能加载本机的 TempCompass 逐题记录") from exc
 
 
 def resolve(case_id, source):
@@ -117,6 +135,41 @@ def endpoints(get_engine):
             raise HTTPException(422, str(e)) from e
         except (OSError, ModelUnavailable) as e:
             raise HTTPException(503, "推理模型或本地文件不可用，请检查运行日志") from e
+
+    @api.post("/api/grounded-quiz")
+    def grounded(body: GroundedQuestion):
+        """Select one option and an actual viewed frame. No reference answers are accepted."""
+        from videoseek.evidence import StaleSource
+
+        try:
+            from qa.point_runtime import run
+        except ModuleNotFoundError as exc:
+            if exc.name != "torch":
+                raise
+            raise HTTPException(
+                503, "帧引用选择题需要安装完整版依赖，请参照 README。"
+            ) from exc
+
+        try:
+            return run(
+                get_engine(),
+                body.video_id,
+                body.query,
+                body.options,
+                body.policy,
+                body.budget,
+                body.attribution,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "视频不存在") from exc
+        except StaleSource as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (OSError, ModelUnavailable) as exc:
+            raise HTTPException(
+                503, "推理模型或本地文件不可用，请检查运行日志"
+            ) from exc
 
     @api.get("/api/qa-eval")
     def evaluation():

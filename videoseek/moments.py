@@ -5,15 +5,12 @@ from functools import lru_cache
 
 import numpy as np
 
-from localization.selector import (
+from localization.selector_index import (
     ARTIFACT,
     FILES,
     PER_FILE,
-    describe,
     dual_index,
     fused_scores,
-    rank,
-    restore,
 )
 from videoseek.catalog import benchmark
 from videoseek.features import encode_text
@@ -26,11 +23,16 @@ def report_index():
     return dual_index({key: b.read(key) for key in b.positions}, b.catalog)
 
 
-def make_pool(engine, lib, revision, scope, query):
+def make_pool(engine, lib, revision, scope, query, *, vector=None):
     started = time.perf_counter()
     localizer, param = engine.runtime()
     selected = ARTIFACT.is_file() and localizer is not None
-    net, centroid = restore() if selected else (None, np.zeros(512, np.float32))
+    if selected:
+        from localization.selector import describe, rank, restore
+
+        net, centroid = restore()
+    else:
+        net, centroid = None, np.zeros(512, np.float32)
     if scope == "local":
         index = engine.moment_index(revision)
         read = engine.matrix
@@ -38,7 +40,7 @@ def make_pool(engine, lib, revision, scope, query):
         index = report_index()
         read = benchmark().read
     ready = time.perf_counter()
-    text = encode_text([query])[0]
+    text = encode_text([query])[0] if vector is None else vector
     encoded = time.perf_counter()
     sim = fused_scores(index, text, centroid)
     top = np.argsort(-sim, kind="stable")[:FILES]

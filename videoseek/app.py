@@ -96,7 +96,11 @@ def client_style():
 
 @app.get("/api/runtime")
 def runtime():
-    return inventory()
+    return {
+        **inventory(),
+        "service": "VideoSeek",
+        "showcase": getattr(app.state, "showcase", False),
+    }
 
 
 @app.get("/api/videos/{key}/frame")
@@ -151,6 +155,8 @@ def stream(key: VideoID):
 
 @app.post("/api/jobs", status_code=202)
 def submit(file: UploadFile):
+    if getattr(app.state, "showcase", False):
+        raise HTTPException(409, "当前是独立演示库。打开常规工作台即可导入自己的视频。")
     try:
         return jobs.submit(file.file, file.filename or "")
     except ValueError as e:
@@ -246,6 +252,15 @@ def moments(body: MomentQuery):
         raise HTTPException(404, "视频不存在") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/benchmarks")
+def public_benchmarks():
+    """The checked-in numerical release summary is independent of local reports."""
+    summary = Path("benchmarks/summary.json")
+    if not summary.is_file():
+        raise HTTPException(404, "本版本未附发布汇总")
+    return FileResponse(summary, media_type="application/json")
 
 
 @app.get("/api/report")

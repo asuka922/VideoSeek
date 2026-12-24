@@ -1,3 +1,4 @@
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -41,5 +42,17 @@ def fetch(pair):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--clip-only",
+        action="store_true",
+        help="only fetch CLIP files for the recording demo",
+    )
+    args = parser.parse_args()
+    targets = [
+        pair
+        for pair in URLS.items()
+        if not args.clip_only or pair[0].startswith("models/")
+    ]
     with ThreadPoolExecutor(5) as pool:
-        list(pool.map(fetch, URLS.items()))
+        list(pool.map(fetch, targets))

@@ -108,14 +108,18 @@ class Choice(BaseModel):
     risk: float | None
 
 
-async def request(endpoint, payload):
+async def request(endpoint, payload, *, request_key=None):
     # The host and routes are owned by this adapter, never supplied by tool callers.
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=180) as client:
             res = (
                 await client.get(BASE + endpoint)
                 if payload is None
-                else await client.post(BASE + endpoint, json=payload)
+                else await client.post(
+                    BASE + endpoint,
+                    json=payload,
+                    headers={"Idempotency-Key": request_key} if request_key else None,
+                )
             )
             res.raise_for_status()
             return res.json()
@@ -124,7 +128,7 @@ async def request(endpoint, payload):
         raise ValueError(
             {
                 404: "Unknown video. Search the local library again.",
-                409: "Task or source version changed. Read the latest task first.",
+                409: "Conflicting request key, task or source version. Check the saved request before retrying.",
                 422: "Invalid question or no matching local data.",
                 429: "Service busy. Retry later.",
                 503: "Model not ready.",
@@ -190,6 +194,22 @@ async def choose_answer(
 TaskID = Annotated[str, Field(pattern="^[a-f0-9]{32}$")]
 
 
+class ReviewUsage(BaseModel):
+    frames: int = Field(ge=0)
+    visual_calls: int = Field(ge=0)
+    text_calls: int = Field(ge=0)
+    ocr_frames: int = Field(ge=0)
+    ocr_cache_hits: int = Field(default=0, ge=0)
+    prompt_tokens: int = Field(default=0, ge=0)
+    completion_tokens: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def measured_frames(self):
+        if not self.ocr_cache_hits <= self.ocr_frames <= self.frames:
+            raise ValueError("Inconsistent frame accounting")
+        return self
+
+
 class Review(BaseModel):
     task_id: TaskID
     version: int
@@ -204,6 +224,7 @@ class Review(BaseModel):
     ]
     stage: str
     sources: list[Hit]
+    usage: ReviewUsage | None = None
     outdated: list[ID] = Field(default_factory=list)
     answer: str = ""
     citations: list[Citation] = Field(default_factory=list)
@@ -231,18 +252,33 @@ class Review(BaseModel):
 
 @server.tool(annotations=WRITE)
 async def start_review(
-    question: Query, video_id: ID | None = None, budget: Literal[3, 6, 9] = 6
+    question: Query,
+    video_id: ID | None = None,
+    budget: Literal[3, 6, 9] = 6,
+    mode: Literal["auto", "screen", "visual"] = "auto",
+    screen_reader: Literal["auto", "ocr", "vlm"] = "auto",
+    request_key: Annotated[str, Field(pattern="^[a-zA-Z0-9_:-]{1,96}$")] | None = None,
 ) -> Review:
-    """Queue a local question. Omit video_id to select a source from a frozen library snapshot."""
+    """Queue a local question. Omit video_id to confirm a source from a snapshot.
+    Use screen_reader='ocr' to check visible form text without generative inference.
+    Set a unique request_key per intent. Reuse it only for an identical retry.
+    """
+    if screen_reader == "ocr":
+        if mode == "visual":
+            raise ValueError("OCR-only form verification requires screen mode.")
+        mode = "screen"
     data = await request(
         "reviews",
         {
             "query": question,
             "video_id": video_id or "library",
             "budget": budget,
+            "mode": mode,
+            "screen_reader": screen_reader,
             "confirmation": "always",
             "planner": DEFAULT_PLANNER,
         },
+        request_key=request_key,
     )
     return Review.model_validate(data)
 

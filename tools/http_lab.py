@@ -8,6 +8,8 @@ from contextlib import contextmanager
 import requests
 import uvicorn
 
+from tools.launch import HTTP_LOOP
+
 
 @contextmanager
 def live(app):
@@ -16,7 +18,7 @@ def live(app):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         instance = uvicorn.Server(
-            uvicorn.Config(app, log_level="error", access_log=False)
+            uvicorn.Config(app, loop=HTTP_LOOP, log_level="error", access_log=False)
         )
         worker = threading.Thread(
             target=instance.run, kwargs={"sockets": [sock]}, daemon=True

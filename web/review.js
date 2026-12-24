@@ -12,6 +12,7 @@ const labels = {
   base: '基座', screen: '录屏识别', capability: '能力检查',
   planner: '规划', search: '检索时段', library_search: '候选检索', clarify: '等待选择',
   match_controls: '匹配界面文字', assess_gap: '核对证据缺口',
+  nearby: '补看相邻画面', ocr: 'OCR 原文', vlm: '视觉模型',
   confirm: '确认来源', finish: '生成引用', early_stop: '提前停止', abstain: '证据不足',
   retry: '从上一步重试', cancel: '取消', translate: '翻译检索词',
   survey: '按画面变化取样', complement: '补看未覆盖的时段', same: '同源补看',
@@ -70,7 +71,11 @@ function picture(parent, key, t) {
 }
 function updateControls() {
   $('limit').textContent='最多 '+$('budget').value+' 帧 · '+(state.id==='library'?'全库':'单视频');
-  $('ask').disabled=state.submitting || !state.id || !state.profile?.profiles.quick;
+  const textOnly=$('mode').value==='screen' && $('screenReader').value==='ocr';
+  $('screenReader').disabled=$('mode').value==='visual';
+  const missing = textOnly ? !(state.profile?.profiles.search && state.profile?.ocr) : !state.profile?.profiles.quick;
+  $('ask').title=missing?'当前模式缺少必要的本地模型，请点右上角查看状态。':'';
+  $('ask').disabled=state.submitting || !state.id || missing;
   $('scope').setAttribute('aria-pressed',String(state.id==='library'));
   $('scope').textContent=state.id==='library'?'选择单个视频':'搜索全库';
   $('scope').disabled=!state.videos.length;
@@ -98,14 +103,29 @@ function renderFiles() {
     make('small',info,time(v.duration));
   }
 }
+const demoChange='活动报名中，参加场次从什么改成了什么？按先后说出两项。';
+const demoResult='活动报名最后显示的处理结果是什么？';
+function askDemo(source, question) {
+  if (state.submitting) return;
+  $('mode').value='screen'; $('screenReader').value='ocr'; $('confirm').value='auto';
+  $('budget').value='6'; $('policy').value='adaptive'; $('early').checked=true;
+  choose(source);
+  $('question').value=question;
+  $('askForm').requestSubmit();
+}
 function suggestions() {
   const choices=({
-    screen:['操作前后，页面上的选项发生了什么变化？','最后出现了什么处理结果？'],
+    screen:['配送方式从什么改成了什么？','最后出现了什么处理结果？'],
     visual:['画面中能看到哪些主要场景？','这个人手里拿的是什么？'],
     auto:['请概括视频中能看到的主要场景。','操作前后，画面发生了什么变化？']
   })[$('mode').value];
   const cur=state.videos.find(v=>v.id===state.id);
-  if (cur?.name==='demo.mp4') choices.unshift('画面里的人是怎么处理面饼的？');
+  if (cur?.name==='demo.mp4' && $('mode').value!=='screen') choices.unshift('画面里的人是怎么处理面饼的？');
+  if (state.profile?.showcase) {
+    choices.splice(0,choices.length,
+      demoChange, demoResult,
+      '活动报名提交前最后选定的参加场次是什么？之后页面显示的结果是什么？');
+  }
   const box=$('prompts'); box.replaceChildren();
   for (const text of choices) icon(button(box,text,()=>{$('question').value=text;$('question').focus();}),'arrow');
 }
@@ -127,6 +147,7 @@ function reset() {
   clearTimeout(state.timer);
   state.generation++;
   state.task=null; state.pollErrors=0;
+  if (state.profile?.showcase) $('sample').hidden=false;
   $('start').hidden=false; $('result').hidden=true;
   $('details').open=false;
   $('evidence').replaceChildren();
@@ -149,9 +170,13 @@ function choose(key, fresh=true) {
     const library=key==='library';
     $('title').textContent=library?'整个视频库':'选择视频';
     $('description').textContent=library?state.videos.length+' 个本地来源':'从左侧导入一段 MP4 视频。';
-    $('empty').hidden=false; $('open').hidden=library;
+    $('empty').hidden=false; $('open').hidden=library || state.profile?.showcase;
     $('emptyTitle').textContent=library?'跨视频查找画面':'从一段本地视频开始';
     $('emptyText').textContent=library?'候选相近时，先选择要核对的视频。':'导入 MP4，查看回答对应的画面。';
+    if (library && state.profile?.showcase) {
+      $('emptyTitle').textContent='同一次报名，两种结尾';
+      $('emptyText').textContent='先从全库提问，选中完整录屏，再对比两段视频的处理结果。';
+    }
   }
   renderFiles(); suggestions(); updateControls();
 }
@@ -183,7 +208,7 @@ function renderEvidence(task) {
     const group=make('div',box,undefined,'clip');
     group.dataset.id=view.id;
     const header=make('div',group,undefined,'head');
-    make('b',header,view.id);
+      make('b',header,view.id+(view.reader==='ocr'?' · OCR':''));
     make('span',header,view.video_name+'  ·  '+time(view.span[0])+' – '+time(view.span[1]));
     if (task.outdated.includes(view.video_id)) {
       make('p',group,'来源已变更，原引用不可回放。','caption');
@@ -194,8 +219,10 @@ function renderEvidence(task) {
       const btn=button(frames,undefined,()=>jump(view.id,at));
       picture(btn,view.video_id,at);
       make('time',btn,atTime(at));
-      make('span',btn,view.observations[i]);
-      btn.title='跳转到 '+atTime(at)+' · '+view.observations[i];
+        const hit=[...(task.facts||[]),...(task.partial_facts||[])].find(f=>f.ref===view.id && f.at===at);
+        make('span',btn,hit?(hit.label||'')+hit.text:view.observations[i]);
+        if (hit) btn.classList.add('cited');
+        btn.title='跳转到 '+atTime(at)+' · '+view.observations[i];
     });
   }
 }
@@ -227,6 +254,24 @@ function renderTask(task) {
   } else if (task.status==='failed' && task.error.retryable) {
     button(actions,'从上一步重试',()=>transition('retry'),'outline');
   }
+  if (state.profile?.showcase) {
+    $('sample').hidden=true;
+    if (state.id==='library' && !state.playerID) {
+      $('emptyTitle').textContent=task.status==='needs_input'?'请确认要查看的录屏':nameOf(task.status);
+      $('emptyText').textContent=task.status==='needs_input'?'选择一段候选视频后继续。首次演示建议选择完整录屏。':'在「历史」中可随时回到此问题。';
+    }
+    const next=$('demoNext');
+    next.replaceChildren();
+    if (!active && task.status!=='needs_input') {
+      for(const [key,label] of [['完整','核对完整录屏的结果'],['仅进度','核对仅有进度的录屏']]){
+        const video=state.videos.find(v=>v.name==='活动报名-'+key+'.mp4');
+        if (video && !(task.question===demoResult && task.request.video_id===video.id))
+          button(next,label,()=>askDemo(video.id,demoResult));
+      }
+      button(next,'重新全库提问',()=>askDemo('library',demoChange));
+    }
+    next.hidden=!next.childElementCount;
+  }
   if (task.partial_facts?.length) make('p',refs,'仅能确认以下部分','caption');
   for (const f of [...task.facts,...(task.partial_facts||[])]) {
     const view=[...task.citations,...(task.partial_citations||[])].find(v=>v.id===f.ref);
@@ -240,17 +285,18 @@ function renderTask(task) {
     btn.title=btn.disabled?'来源或版本已变化':view.video_name;
   }
   const usage=task.usage;
-  $('usage').textContent=usage.visual_calls+' 次视觉调用 · '+usage.frames+' 帧 · 执行 '+(task.ms/1000).toFixed(1)+' s';
+  const observed=usage.ocr_frames ? ' · OCR '+usage.ocr_frames+' 帧' : '';
+  $('usage').textContent=usage.visual_calls+' 次视觉模型调用 · '+usage.frames+' 帧'+observed+' · 执行 '+(task.ms/1000).toFixed(1)+' s';
   const trace=$('trace'); trace.replaceChildren();
   const entry=t=>make('li',trace,t);
   entry('请求 '+nameOf(task.planner)+'，实际 '+nameOf(task.effective_planner));
   if (task.fallback.length) entry('备用路径 · '+task.fallback.map(nameOf).join('，'));
   for (const t of task.trace) {
-    if (t.tool==='inspect_frames') entry(t.evidence_id+' · '+nameOf(t.action)+' · '+nameOf(t.need)+(t.anchor!=null?' · '+atTime(t.anchor):''));
+    if (t.tool==='inspect_frames') entry([t.evidence_id,t.reader?nameOf(t.reader):'',nameOf(t.action),nameOf(t.need),t.anchor!=null?atTime(t.anchor):''].filter(Boolean).join(' · '));
     else if (t.searched) entry(nameOf(t.tool)+' · '+t.searched+' 个来源，'+t.candidates+' 个候选 · '+t.ms+' ms');
     else entry([nameOf(t.tool),t.reason||t.query||t.code].filter(Boolean).join(' · '));
   }
-  entry('排队 '+(task.wait_ms/1000).toFixed(1)+' s · 文字识别 '+usage.ocr_frames+' 帧 · '+usage.prompt_tokens+' 输入 / '+usage.completion_tokens+' 输出 token');
+  entry('排队 '+(task.wait_ms/1000).toFixed(1)+' s · 文字识别 '+usage.ocr_frames+' 帧（复用 '+(usage.ocr_cache_hits||0)+' 帧） · '+usage.prompt_tokens+' 输入 / '+usage.completion_tokens+' 输出 token');
   if (task.failed_steps?.length) entry('另有 '+task.failed_steps.length+' 次失败步骤，额外视觉调用 '+task.failed_steps.reduce((a,v)=>a+v.usage.visual_calls,0)+' 次');
   if (task.localizer) entry('定位 '+task.localizer+' · 候选排序 '+task.ranker);
   if (outdated.length) message('部分来源已变更。相关历史引用已停止回放，请重新检索。');
@@ -295,9 +341,10 @@ async function openTask(id) {
     choose(task.request.video_id,false);
     $('question').value=task.question;
     for (const key of ['mode','budget','policy','planner']) $(key).value=task.request[key];
+    $('screenReader').value=task.request.screen_reader||'vlm';
     $('confirm').value=task.request.confirmation;
     $('early').checked=task.request.early_stop;
-    updateControls(); follow(task);
+    suggestions(); updateControls(); follow(task);
   } catch (e) { message(e.message); }
 }
 async function transition(action, body) {
@@ -322,7 +369,8 @@ $('askForm').onsubmit=async ev=>{
   const gen=state.generation;
   state.submitting=true;updateControls();
   const req={video_id:state.id,query:text,mode:$('mode').value,budget:Number($('budget').value),
-    planner:$('planner').value,policy:$('policy').value,confirmation:$('confirm').value,early_stop:$('early').checked};
+    planner:$('planner').value,policy:$('policy').value,confirmation:$('confirm').value,
+    screen_reader:$('screenReader').value,early_stop:$('early').checked};
   try {
     const task=await send('/api/reviews',req,crypto.randomUUID());
     if (gen===state.generation) follow(task);
@@ -340,13 +388,18 @@ $('historyTab').onclick=()=>selectTab(true);
 $('fresh').onclick=()=>{selectTab(false);choose(state.id);$('question').value='';$('question').focus();};
 $('search').oninput=renderFiles;
 $('budget').onchange=updateControls;
-$('mode').onchange=suggestions;
+$('mode').onchange=()=>{suggestions();updateControls();};
+$('screenReader').onchange=updateControls;
 $('settings').onclick=()=>{
   const open=$('options').hidden;
   $('options').hidden=!open;$('settings').setAttribute('aria-expanded',String(open));
 };
 $('scope').onclick=()=>choose(state.id==='library'?state.videos[0]?.id:'library');
 $('sample').onclick=()=>{
+  if(state.profile?.showcase){
+    askDemo('library',demoChange);
+    return;
+  }
   reset(); $('start').hidden=true; $('result').hidden=false;
   $('cancel').hidden=true;
   $('status').textContent='调试样例存档 · 未发起推理';
@@ -367,6 +420,7 @@ $('file').onchange=async()=>{
   if (!file) return;
   $('file').value='';
   const note=$('ingest');
+  ++ingestVersion;
   note.hidden=false;
   if (!file.size || file.size>256*1024*1024 || !file.name.toLowerCase().endsWith('.mp4')) {
     note.textContent='请选择 256 MiB 以内的 MP4。';return;
@@ -378,26 +432,70 @@ $('file').onchange=async()=>{
   $('import').disabled=$('open').disabled=true;
   try {
     note.textContent='正在提交…';
-    let task=await api('/api/jobs',{method:'POST',body:data});
-    while(['queued','running'].includes(task.state)) {
-      note.textContent=task.state==='queued'?'等待索引…':'正在提取视频特征…';
-      await new Promise(done=>setTimeout(done,800));
-      task=await api('/api/jobs/'+task.id);
-    }
-    if (task.state!=='done') throw Error(task.error||'视频入库失败。');
-    note.textContent='索引已就绪';
-    state.videos=await api('/api/videos');
-    $('search').value='';
-    if (gen===state.generation) choose(task.id);
-    else renderFiles();
+    const task=await api('/api/jobs',{method:'POST',body:data});
+    await followIngest(task,gen);
   } catch (e) {note.textContent=e.message;}
   finally {$('import').disabled=$('open').disabled=false;}
 };
+let ingestVersion=0;
+const ingestKey='videoseek.ingest';
+function rememberIngest(id) {
+  try {
+    if (id) sessionStorage.setItem(ingestKey,id);
+    else sessionStorage.removeItem(ingestKey);
+  } catch { /* Storage can be disabled. The server still owns the job. */ }
+}
+async function followIngest(task,gen) {
+  const note=$('ingest'), version=++ingestVersion;
+  rememberIngest(task.id);
+  note.hidden=false;
+  while (['queued','running'].includes(task.state)) {
+    note.textContent=task.name+' · '+(task.state==='queued'?'等待索引…':'正在提取视频特征…');
+    await new Promise(done=>setTimeout(done,800));
+    if (version!==ingestVersion) return;
+    task=await api('/api/jobs/'+task.id);
+    if (version!==ingestVersion) return;
+  }
+  if (task.state!=='done') {
+    note.textContent=task.name+' · '+(task.error||'视频入库失败。');
+    if (task.state==='failed') button(note,'重试入库',async()=>{
+      const gen=state.generation;
+      note.textContent='正在重新提交…';
+      try { await followIngest(await send('/api/jobs/'+task.id+'/retry'),gen); }
+      catch(e) { note.textContent=e.message; }
+    },'quiet');
+    return;
+  }
+  note.textContent=task.name+' · 索引已就绪';
+  const latest=await api('/api/videos');
+  if (version!==ingestVersion) return;
+  state.videos=latest;
+  rememberIngest(null);
+  if (gen===state.generation && !state.task) {
+    $('search').value='';
+    choose(task.id);
+  } else renderFiles();
+}
+async function reconnectIngest() {
+  const version=ingestVersion, gen=state.generation;
+  let saved;
+  try { saved=sessionStorage.getItem(ingestKey); } catch { /* optional */ }
+  const jobs=await api('/api/jobs');
+  if (version!==ingestVersion || version) return;
+  // Restore this tab's own failure or completion, even if the worker finished
+  // between the initial video list and job fetch. Never replace a task link.
+  const recent=jobs.find(j=>j.id===saved);
+  const job=recent || jobs.find(j=>['queued','running'].includes(j.state));
+  const taskLink=new URL(location.href).searchParams.has('task');
+  if (job) await followIngest(job, !taskLink && (recent || !state.id) ? gen : null);
+  else if (saved) rememberIngest(null);
+}
 function health(profile) {
   state.profile=profile;
   const ok=profile.profiles.quick;
   $('health').className='quiet '+(ok?'good':'warn');
-  $('health').querySelector('span').textContent=ok?'本机就绪':'查看缺项';
+  const textOnly=!ok && profile.profiles.search && profile.ocr;
+  $('health').querySelector('span').textContent=ok?'本机就绪':textOnly?'录屏可用':'查看缺项';
   const inventory=$('inventory');
   inventory.replaceChildren();
   const status=(key,text,ready)=>{
@@ -411,9 +509,26 @@ function health(profile) {
   status('时段排序',profile.moment_ranker==='selector'?'学习排序':'不同来源优先',profile.groups.moments.ready);
   status('工具规划',profile.planner_ready?'LoRA + 控制器':'使用视觉模型规划',profile.planner_ready);
   status('录屏文字识别',profile.ocr?'已安装':'使用原图观察',profile.ocr);
+  status('选择题帧引用',profile.groups.point.ready?'学习模型':'CLIP 回退',profile.groups.point.ready);
   make('p',inventory,'这里只检查本机文件。完整性校验请运行 python -m tools.runtime verify quick。');
   if (!ok) make('p',inventory,'按 README 在本机准备 tools.fetch、tools.fetch_runner 与 tools.fetch_vlm 所需文件。未配置模型时可查看存档示例。');
-  if (!ok) message('本地问答组件尚未齐备，可点击右上角查看缺项或浏览存档。');
+  if (profile.showcase) {
+    $('import').hidden=true;
+    document.querySelector('nav a[href="/lab"]').hidden=true;
+    $('empty').classList.add('showcase');
+    document.querySelector('#library .subtle').hidden=true;
+    $('mode').value='screen'; $('screenReader').value='ocr';
+    $('ingest').hidden=false; $('ingest').textContent='独立演示库 · 两段模拟录屏';
+    $('sourceNote').textContent='演示库与个人视频库隔离。用 start.cmd 打开常规工作台并导入自己的视频。';
+    $('sample').className='';
+    $('sample').replaceChildren(); icon($('sample'),'play');
+    $('sample').append('试一次全库提问'); make('span',$('sample'),'真实运行');
+    $('empty').append($('sample'));
+    $('question').placeholder='先核对参加场次，再问页面的处理结果。';
+  } else if (textOnly) {
+    $('mode').value='screen'; $('screenReader').value='ocr'; suggestions();
+    message('当前可核对录屏里的表单原文和结果。自然视频问答还需准备本地视觉模型。');
+  } else if (!ok) message('本地问答组件尚未齐备，可点击右上角查看缺项或浏览存档。');
   updateControls();
 }
 $('health').onclick=()=>$('runtime').showModal();
@@ -422,7 +537,8 @@ async function init() {
   try {
     const [videos,profile]=await Promise.all([api('/api/videos'),api('/api/runtime')]);
     state.videos=videos;
-    choose(videos[0]?.id||null,false); health(profile);
+    health(profile); choose(profile.showcase?'library':videos[0]?.id||null,false);
+    if (!profile.showcase) reconnectIngest().catch(e=>message(e.message));
     const task=new URL(location.href).searchParams.get('task');
     if (task && /^[a-f0-9]{32}$/.test(task)) {selectTab(true);await openTask(task);}
     else await refreshHistory();
