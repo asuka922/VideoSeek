@@ -166,6 +166,23 @@ def discover(body: LibraryQuery):
         raise HTTPException(422, str(e)) from e
 
 
+class MomentQuery(Text):
+    scope: Literal["local", "benchmark"] = "local"
+    video_id: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+@app.post("/api/moments")
+def moments(body: MomentQuery):
+    if body.scope == "benchmark" and not (ROOT / "meta.json").exists():
+        raise HTTPException(409, "请先构建验证库")
+    try:
+        return engine.moments(body.scope, body.query, body.video_id)
+    except KeyError as exc:
+        raise HTTPException(404, "视频不存在") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get("/api/report")
 def report():
     return FileResponse("results/report.json")

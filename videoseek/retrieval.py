@@ -89,6 +89,7 @@ class Engine:
         self.model = None
         self.init = Lock()
         self.local = lru_cache(maxsize=1)(self._catalog)
+        self.moment_index = lru_cache(maxsize=1)(self._moment_index)
 
     def runtime(self):
         with self.init:
@@ -97,13 +98,44 @@ class Engine:
             return self.model
 
     def version(self, key):
-        return (self.jobs.lib / (key + ".npy")).stat().st_mtime_ns
+        lib = self.jobs.lib
+        return tuple(
+            (s.st_mtime_ns, s.st_size)
+            for s in ((lib / (key + ext)).stat() for ext in (".npy", ".json"))
+        )
 
     def matrix(self, key):
         return np.load(self.jobs.lib / (key + ".npy"), mmap_mode="r")
 
     def _catalog(self, revision):
         return Catalog.build({key: self.matrix(key) for key, _ in revision})
+
+    def _moment_index(self, revision):
+        from localization.selector import dual_index
+
+        return dual_index(
+            {key: self.matrix(key) for key, _ in revision}, self.local(revision)
+        )
+
+    def moments(self, scope, query, video_id=None):
+        from videoseek.moments import make_pool
+
+        if scope not in ("local", "benchmark") or (scope != "local" and video_id):
+            raise ValueError("检索范围与指定来源不一致")
+        if video_id:
+            entry = self.jobs.entry(video_id)
+            if not entry:
+                raise KeyError(video_id)
+            lib = {video_id: entry}
+        else:
+            lib = self.jobs.library() if scope == "local" else {}
+        if scope == "local" and not lib:
+            raise ValueError("本地库为空，请先导入视频")
+        revision = tuple((key, self.version(key)) for key in lib)
+        return self.cache.run(
+            ("moments", scope, revision, query),
+            lambda: make_pool(self, lib, revision, scope, query),
+        )
 
     def one(self, key, query):
         obj = self.jobs.entry(key)

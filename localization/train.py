@@ -35,7 +35,7 @@ def load():
     return rows, split_rows(rows), tensors
 
 
-def fit(variant, seed, epochs, splits, data):
+def fit(variant, seed, epochs, splits, data, *, output=None):
     torch.manual_seed(seed)
     train, dev, _ = splits
     x, m, y = data
@@ -47,6 +47,10 @@ def fit(variant, seed, epochs, splits, data):
     best = float("inf")
     history = []
     name = f"{variant}-{seed}"
+    models = output if output else Path("models")
+    reports = output if output else Path("results")
+    models.mkdir(parents=True, exist_ok=True)
+    reports.mkdir(parents=True, exist_ok=True)
     print(
         name,
         len(train),
@@ -74,7 +78,7 @@ def fit(variant, seed, epochs, splits, data):
             val = objective(pred, y[dev], m[dev], variant).item()
         if val < best:
             best = val
-            torch.save(model.state_dict(), f"models/{name}.pt")
+            torch.save(model.state_dict(), models / f"{name}.pt")
         history.append(
             {
                 "epoch": epoch + 1,
@@ -84,7 +88,7 @@ def fit(variant, seed, epochs, splits, data):
             }
         )
         print(name, epoch + 1, round(val, 5), history[-1]["seconds"], flush=True)
-        Path(f"results/{name}.json").write_text(json.dumps(history, indent=2))
+        (reports / f"{name}.json").write_text(json.dumps(history, indent=2))
 
 
 if __name__ == "__main__":

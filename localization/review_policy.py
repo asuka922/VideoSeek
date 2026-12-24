@@ -36,6 +36,8 @@ def params():
 
 
 def budget(spans):
+    if not WEIGHTS.is_file():
+        return min(1, len(spans))
     p = params()
     x = (np.asarray(features(spans)) - p["mean"]) / p["std"]
     hidden = np.maximum(x @ p["w1"].T + p["b1"], 0)

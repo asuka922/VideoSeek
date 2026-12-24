@@ -88,6 +88,34 @@ def collect():
             },
         },
     }
+    if Path("results/v2/moments-http.json").is_file():
+        moment = load("v2/selector.json")
+        live_moment = load("v2/moments-http.json")
+        out["qvhighlights"]["budgeted_moments"] = {
+            **select(moment, "n", "sources", "recall", "historical"),
+            "same_pool": {
+                key: select(moment["controls"][key], "hits", "two", "fixed_first")
+                for key in ("switch", "same", "normalized", "no_prior", "selected")
+            },
+            "http": live_moment,
+        }
+    if Path("results/v2/pairs.json").is_file():
+        out["tempcompass_project_split"]["answer_flipped_pairs"] = select(
+            load("v2/pairs.json"),
+            "questions",
+            "inputs",
+            "ambiguous_inputs",
+            "ambiguous_questions",
+            "deterministic_top1_ceiling",
+            "pairs",
+            "groups",
+            "base",
+            "selected",
+            "delta_pp",
+            "cluster_ci95_pp",
+            "improved",
+            "regressed",
+        )
     check_numeric(out)
     return out
 

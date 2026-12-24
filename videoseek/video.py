@@ -96,8 +96,6 @@ def index(path):
 
 
 def search(matrix, query, model, param, duration, *, text=None):
-    import torch
-
     tic = time.perf_counter()
     if text is None:
         text = encode_text([query])[0]
@@ -110,10 +108,16 @@ def search(matrix, query, model, param, duration, *, text=None):
     for start in starts:
         s = signals(matrix[start : start + 75], text)
         block = slice(start, start + len(s))
-        with torch.inference_mode():
-            y = model(
-                torch.from_numpy(s[None]), torch.ones(1, len(s), dtype=torch.bool)
-            )[0].numpy()
+        if model is None:
+            # Keep the adaptive CLIP baseline usable without any fine-tuned weights.
+            y = np.stack([s[:, 1], s[:, 1], s[:, 1]], axis=1)
+        else:
+            import torch
+
+            with torch.inference_mode():
+                y = model(
+                    torch.from_numpy(s[None]), torch.ones(1, len(s), dtype=torch.bool)
+                )[0].numpy()
         w = np.minimum(np.arange(len(s)) + 1, len(s) - np.arange(len(s)))
         logits[block] += y * w[:, None]
         weight[block] += w
@@ -121,7 +125,8 @@ def search(matrix, query, model, param, duration, *, text=None):
     # Score candidates inside each context to avoid a quadratic long-video grid.
     spans = []
     for start in starts:
-        for a, b, value in decode(logits[start : start + 75], "joint", param, k=10):
+        method = "adaptive" if model is None else "joint"
+        for a, b, value in decode(logits[start : start + 75], method, param, k=10):
             spans.append([a + 2 * start, min(b + 2 * start, duration), round(value, 3)])
     from localization.decode import iou
 
@@ -133,6 +138,7 @@ def search(matrix, query, model, param, duration, *, text=None):
             break
     return {
         "query": query,
+        "localizer": "adaptive" if model is None else "joint-42",
         "duration": duration,
         "spans": chosen,
         "cosine": np.einsum("ij,j->i", matrix, text).round(5).tolist(),
@@ -141,16 +147,22 @@ def search(matrix, query, model, param, duration, *, text=None):
     }
 
 
+LOCALIZER = Path("models/joint-42.pt")
+# Frozen development choices. Custom releases may explicitly pair a new parameter
+# with their own weights, without shipping a training report.
+JOINT_PARAM = 4.0
+ADAPTIVE_PARAM = 0.0
+
+
 def localizer():
+    if not LOCALIZER.is_file():
+        return None, ADAPTIVE_PARAM
     import torch
 
     from localization.network import restore
 
     torch.set_num_threads(4)
-    param = json.loads(Path("results/report.json").read_text())["runs"]["joint-42"][
-        "param"
-    ]
-    return restore("joint-42"), param
+    return restore(LOCALIZER.stem), JOINT_PARAM
 
 
 if __name__ == "__main__":
