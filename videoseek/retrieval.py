@@ -117,9 +117,11 @@ class Engine:
             {key: self.matrix(key) for key, _ in revision}, self.local(revision)
         )
 
-    def moments(self, scope, query, video_id=None):
+    def moments(self, scope, query, video_id=None, *, allowed_ids=None):
         from videoseek.moments import make_pool
 
+        if allowed_ids is not None and (scope != "local" or video_id):
+            raise ValueError("指定候选仅适用于本地视频库")
         if scope not in ("local", "benchmark") or (scope != "local" and video_id):
             raise ValueError("检索范围与指定来源不一致")
         if video_id:
@@ -129,6 +131,8 @@ class Engine:
             lib = {video_id: entry}
         else:
             lib = self.jobs.library() if scope == "local" else {}
+            if allowed_ids is not None:
+                lib = {k: lib[k] for k in allowed_ids if k in lib}
         if scope == "local" and not lib:
             raise ValueError("本地库为空，请先导入视频")
         revision = tuple((key, self.version(key)) for key in lib)

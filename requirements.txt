@@ -47,6 +47,15 @@ uvicorn==0.58.0
 pyarrow==22.0.0
 aiosqlite==0.22.1
 attrs==26.1.0
+av==18.1.1
+# Local screen reader. The wheel includes the detector and recognizer.
+rapidocr==3.10.1
+colorlog==6.12.0
+omegaconf==2.4.0
+pillow==13.0.0
+pyclipper==1.4.0
+shapely==2.2.0
+six==1.17.0
 cffi==2.1.1
 cryptography==51.0.1
 distro==1.9.0

@@ -57,7 +57,12 @@ def main():
             ]:
                 res = client.post(
                     "/api/agent",
-                    json={"video_id": key, "query": query, "planner": mode},
+                    json={
+                        "video_id": key,
+                        "query": query,
+                        "planner": mode,
+                        "policy": "legacy",
+                    },
                 )
                 res.raise_for_status()
                 out = res.json()

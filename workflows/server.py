@@ -1,5 +1,6 @@
 """An MCP stdio adapter. Only local inference is exposed; no files, uploads or benchmark labels."""
 
+import os
 from typing import Annotated, Literal
 
 import httpx
@@ -7,11 +8,19 @@ from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field, model_validator
 
+from videoseek.evidence import DEFAULT_PLANNER
+
 server = MCPServer("VideoSeek")
 READ = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, open_world_hint=False
 )
-BASE = "http://127.0.0.1:8732/api/"
+WRITE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
+)
+PORT = int(os.environ.get("VIDEOSEEK_PORT", "8732"))
+if not 1 <= PORT <= 65535:
+    raise ValueError("Invalid loopback port")
+BASE = f"http://127.0.0.1:{PORT}/api/"
 ID = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
 Query = Annotated[str, Field(min_length=1, max_length=320)]
 
@@ -43,6 +52,7 @@ class Moments(BaseModel):
 
 
 class Citation(TimeRange):
+    id: str | None = None
     video_id: ID
     frames: list[float]
 
@@ -55,11 +65,39 @@ class Citation(TimeRange):
         return self
 
 
+class Fact(BaseModel):
+    text: str
+    ref: str
+    at: float | None = None
+    label: str = ""
+
+
+def validate_facts(facts, citations):
+    by_ref = {v.id: v.frames for v in citations}
+    for f in facts:
+        if not f.text.strip() or f.ref not in by_ref or f.at not in by_ref[f.ref]:
+            raise ValueError("Unobserved fact reference")
+
+
 class Answer(BaseModel):
     status: Literal["answered", "abstained"]
     answer: str
     citations: list[Citation]
     reviewed: int = Field(ge=0, le=5)
+    facts: list[Fact] = Field(default_factory=list)
+    planner: str | None = None
+    effective_planner: str | None = None
+    fallback: list[str] = Field(default_factory=list)
+    partial_facts: list[Fact] = Field(default_factory=list)
+    partial_citations: list[Citation] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_facts(self):
+        validate_facts(self.facts, self.citations)
+        validate_facts(self.partial_facts, self.partial_citations)
+        if self.partial_facts and self.status != "abstained":
+            raise ValueError("Partial facts must be presented as incomplete.")
+        return self
 
 
 class Choice(BaseModel):
@@ -74,7 +112,11 @@ async def request(endpoint, payload):
     # The host and routes are owned by this adapter, never supplied by tool callers.
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=180) as client:
-            res = await client.post(BASE + endpoint, json=payload)
+            res = (
+                await client.get(BASE + endpoint)
+                if payload is None
+                else await client.post(BASE + endpoint, json=payload)
+            )
             res.raise_for_status()
             return res.json()
     except httpx.HTTPStatusError as exc:
@@ -82,6 +124,7 @@ async def request(endpoint, payload):
         raise ValueError(
             {
                 404: "Unknown video. Search the local library again.",
+                409: "Task or source version changed. Read the latest task first.",
                 422: "Invalid question or no matching local data.",
                 429: "Service busy. Retry later.",
                 503: "Model not ready.",
@@ -89,7 +132,7 @@ async def request(endpoint, payload):
         ) from None
     except httpx.RequestError:
         raise ValueError(
-            "Local VideoSeek service unavailable. Start the service on port 8732."
+            f"Local VideoSeek service unavailable. Start the service on port {PORT}."
         ) from None
 
 
@@ -117,11 +160,11 @@ async def locate_moments(video_id: ID, query: Query) -> Moments:
 async def ask_video(video_id: ID, question: Query) -> Answer:
     """Answer a Chinese or English visual question about one video. Keep returned citations. Respect abstention."""
     data = await request(
-        "agent", {"video_id": video_id, "query": question, "planner": "hybrid"}
+        "agent", {"video_id": video_id, "query": question, "planner": DEFAULT_PLANNER}
     )
     out = Answer.model_validate(data)
     if (out.status == "answered") != bool(out.citations) or any(
-        c.video_id != video_id for c in out.citations
+        c.video_id != video_id for c in [*out.citations, *out.partial_citations]
     ):
         raise ValueError("Answer did not pass the evidence binding check.")
     return out
@@ -142,6 +185,86 @@ async def choose_answer(
     if data["video_id"] != video_id or not 0 <= data["selected"] < len(options):
         raise ValueError("Invalid reply from video model.")
     return Choice(choice=options[data["selected"]], **data)
+
+
+TaskID = Annotated[str, Field(pattern="^[a-f0-9]{32}$")]
+
+
+class Review(BaseModel):
+    task_id: TaskID
+    version: int
+    status: Literal[
+        "queued",
+        "running",
+        "needs_input",
+        "answered",
+        "abstained",
+        "cancelled",
+        "failed",
+    ]
+    stage: str
+    sources: list[Hit]
+    outdated: list[ID] = Field(default_factory=list)
+    answer: str = ""
+    citations: list[Citation] = Field(default_factory=list)
+    facts: list[Fact] = Field(default_factory=list)
+    effective_planner: str | None = None
+    fallback: list[str] = Field(default_factory=list)
+    error: dict | None = None
+    clarification: str | None = None
+    partial_facts: list[Fact] = Field(default_factory=list)
+    partial_citations: list[Citation] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check(self):
+        if (self.status == "answered") != bool(self.citations):
+            raise ValueError("Inconsistent evidence")
+        if self.partial_facts and self.status != "abstained":
+            raise ValueError("Partial facts must be presented as incomplete.")
+        validate_facts(self.facts, self.citations)
+        validate_facts(self.partial_facts, self.partial_citations)
+        files = {c.video_id for c in [*self.citations, *self.partial_citations]}
+        if len(files) > 1 or not files.issubset({h.id for h in self.sources}):
+            raise ValueError("Unbound evidence")
+        return self
+
+
+@server.tool(annotations=WRITE)
+async def start_review(
+    question: Query, video_id: ID | None = None, budget: Literal[3, 6, 9] = 6
+) -> Review:
+    """Queue a local question. Omit video_id to select a source from a frozen library snapshot."""
+    data = await request(
+        "reviews",
+        {
+            "query": question,
+            "video_id": video_id or "library",
+            "budget": budget,
+            "confirmation": "always",
+            "planner": DEFAULT_PLANNER,
+        },
+    )
+    return Review.model_validate(data)
+
+
+@server.tool(annotations=READ)
+async def read_review(task_id: TaskID) -> Review:
+    """Read a saved task. Never present references in outdated as playable evidence."""
+    return Review.model_validate(await request("reviews/" + task_id, None))
+
+
+@server.tool(annotations=WRITE)
+async def continue_review(
+    task_id: TaskID,
+    action: Literal["resume", "retry", "cancel"],
+    video_id: ID | None = None,
+    version: int | None = None,
+) -> Review:
+    """Resume only after user selection, with the exact ID and version from read_review. Retry or cancel explicitly."""
+    if action == "resume" and (not video_id or not version):
+        raise ValueError("Source and pending version are required")
+    payload = {"video_id": video_id, "version": version} if action == "resume" else {}
+    return Review.model_validate(await request(f"reviews/{task_id}/{action}", payload))
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@
 !/README.md
 !/requirements.txt
 !/checksums.json
+!/runtime.json
 !/start.cmd
 !/localization/
 !/localization/*.py
@@ -17,12 +18,16 @@
 !/tests/*.py
 !/tools/
 !/tools/*.py
+!/tools/screen_lab.html
 !/videoseek/
 !/videoseek/*.py
 !/workflows/
 !/workflows/*.py
 !/web/
 !/web/index.html
+!/web/lab.html
+!/web/review.css
+!/web/review.js
 !/benchmarks/
 !/benchmarks/summary.json
 

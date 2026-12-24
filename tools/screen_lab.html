@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>本地录屏样例 · 模拟工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#1c2c39;font:18px/1.5 "Microsoft YaHei",sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;background:white;height:72px;padding:0 5%;border-bottom:1px solid #d7dde1}
+b{font-size:24px}small,aside{color:#5d7081;font-size:16px}
+aside{width:18%;float:left;padding:46px 2.5%;line-height:3}aside strong{color:var(--accent)}
+main{margin-left:18%;padding:28px 6% 24px 2%}
+.section{font-size:16px;color:#647588;margin-bottom:24px}
+article{border-radius:16px;padding:28px 44px 36px;background:white;box-shadow:0 6px 28px #233b6611;border:1px solid #dce2e8}
+h1{font-size:29px;margin:10px 0 14px}
+label{font-size:20px}
+.value{margin:12px 0;padding:12px 22px;border:1px solid #849db6;border-radius:8px;font-size:27px;line-height:1.4}
+.status{display:block;font-size:32px;letter-spacing:.04em;color:var(--accent);font-weight:bold;margin:18px 0}
+button{font:inherit;cursor:pointer;background:var(--accent);color:white;padding:11px 24px;border:0;border-radius:8px}
+button:hover{filter:brightness(1.1)}
+button:disabled{opacity:.8}
+.author{display:flex;gap:16px;margin:10px 0 25px}
+.icon{width:46px;height:46px;font-size:25px;text-align:center;border-radius:24px;background:#f1e5cd;line-height:46px}
+.report{background:#f4f0e7;color:#32342e}
+.report header{background:#20342f;color:white;height:78px}
+.report header small{color:#c9dfd7}
+.report main{margin:0 auto;padding:24px 6%;max-width:1000px}
+.report article{border-left:7px solid var(--accent);border-radius:4px;display:grid;grid-template-columns:2fr 5fr;gap:22px;align-items:start}
+.report aside{display:none}.report h1{font-size:26px}
+.report .value{background:#f5f6f2;border:0;margin:10px 0 22px;padding:15px}
+.report .author{flex-wrap:wrap}
+.compact main{max-width:895px}
+.compact article{padding:26px 28px}
+.compact .value,.compact .status{font-size:21px}
+</style>
+<header><b>工作空间</b><small>本机演示　 /　 测试账号</small></header>
+<aside><strong>当前任务</strong><br>待处理<br>历史记录<br>偏好设置</aside>
+<main><div class="section" id="nav"></div>
+<article><div id="intro"></div><div id="detail"></div></article></main>
+<script>
+window.setup=(config)=>{
+ const {theme,compact,accent,title,field,before,after,outcome,operation,actor,pending}=config;
+ document.body.className=theme+(compact?' compact':'');
+ document.body.style.setProperty('--accent',accent);
+ document.querySelector('header b').textContent=theme==='report'?'协作中心':'工作空间';
+ let state=0;
+ function render(){
+  const board=state===0||state===5;
+  const step=['今天的工作',title,title,title,title,'返回工作台'][state];
+  const label=['待办事项','编辑信息','核对信息','进度详情','处理记录','任务列表'][state];
+  const text=['打开详情','更改选项',operation,'等待响应','关闭详情','查看日历'][state];
+  const status=['', '', '尚未提交', pending, outcome, ''][state];
+  document.querySelector('#nav').textContent='我的工作　 /　 '+step;
+  document.querySelector('#intro').innerHTML='<h1>'+step+'</h1><div class="author"><div class="icon">'+actor[0]+'</div><div>'+actor+'<br><small>'+label+'</small></div></div>';
+  let body='';
+  if(board)body='<p>'+ (state===0?title:'日程提醒')+'</p><p>未读通知　　04</p><p>我的收藏　　12</p>';
+  if(state===1||state===2)body='<label>'+field+'</label><div class="value">'+(state===1?before:after)+'</div>';
+  if(state===3||state===4)body='<p>工作流 / '+title+'</p>';
+  if(status)body+='<div class="status">'+status+'</div>';
+  document.querySelector('#detail').innerHTML=body+'<button type="button">'+text+'</button>';
+  document.querySelector('button').onclick=()=>{if(state<5){state++;render()}};
+  document.body.dataset.step=''+state;
+ }
+ render();
+}
+</script>
+</html>

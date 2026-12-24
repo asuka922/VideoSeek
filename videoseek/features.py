@@ -16,6 +16,8 @@ def unit(x):
 
 @lru_cache
 def encoder(kind):
+    if not Path(f"models/{kind}.onnx").is_file():
+        raise ValueError("缺少本地 CLIP 权重，请先运行 python -m tools.fetch")
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 4
     return ort.InferenceSession(
@@ -25,6 +27,8 @@ def encoder(kind):
 
 @lru_cache
 def tokenizer():
+    if not Path("models/tokenizer.json").is_file():
+        raise ValueError("缺少本地分词器，请先运行 python -m tools.fetch")
     return Tokenizer.from_file("models/tokenizer.json")
 
 

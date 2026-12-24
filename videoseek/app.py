@@ -6,17 +6,24 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi import Path as Param
+from fastapi import Query as Parameter
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
+from videoseek.assets import inventory
 from videoseek.catalog import ROOT
+from videoseek.evidence import Question
 from videoseek.jobs import LIMIT, Queue
 from videoseek.local_vlm import ModelUnavailable, vlm
+from videoseek.media import read_at
 from videoseek.quiz_api import endpoints
 from videoseek.retrieval import Busy, Engine
+from videoseek.review import run_sync
+from videoseek.review_api import invoke, routes
+from videoseek.tasks import Reviews
 from videoseek.video_agent import ask_video
 
 jobs = Queue(Path(os.getenv("VIDEOSEEK_HOME", "data")))
@@ -27,13 +34,16 @@ VideoID = Annotated[str, Param(pattern="^[a-f0-9]{64}$")]
 @asynccontextmanager
 async def lifespan(app):
     with jobs.running():
+        app.state.reviews = Reviews(engine)
         try:
-            yield
+            with app.state.reviews.running():
+                yield
         finally:
             vlm.close()
 
 
-app = FastAPI(title="VideoSeek", version="3.0", lifespan=lifespan)
+app = FastAPI(title="VideoSeek", version="4.0", lifespan=lifespan)
+app.include_router(routes)
 app.include_router(endpoints(lambda: engine))
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
@@ -67,6 +77,60 @@ def busy(request, exc):
 @app.get("/")
 def page():
     return FileResponse("web/index.html")
+
+
+@app.get("/lab")
+def lab():
+    return FileResponse("web/lab.html")
+
+
+@app.get("/review.js")
+def client_script():
+    return FileResponse("web/review.js", media_type="text/javascript")
+
+
+@app.get("/review.css")
+def client_style():
+    return FileResponse("web/review.css", media_type="text/css")
+
+
+@app.get("/api/runtime")
+def runtime():
+    return inventory()
+
+
+@app.get("/api/videos/{key}/frame")
+def preview(key: VideoID, at: float = Parameter(ge=0, allow_inf_nan=False)):
+    import cv2
+
+    item = jobs.entry(key)
+    if not item:
+        raise HTTPException(404, "视频不可用")
+    if at >= item["duration"] + 0.001:
+        raise HTTPException(422, "指定时间超出视频")
+    try:
+        point = read_at(item["file"], [at])[0]
+        img = point.bgr
+        h, w = img.shape[:2]
+        scale = min(1.0, 640 / w, 480 / h)
+        pic = cv2.resize(
+            img,
+            (max(1, round(w * scale)), max(1, round(h * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+        ok, buf = cv2.imencode(".jpg", pic, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            raise ValueError("画面预览失败")
+        return Response(
+            buf.tobytes(),
+            media_type="image/jpeg",
+            headers={
+                "X-Frame-Time": str(point.pts),
+                "Cache-Control": "private, max-age=60",
+            },
+        )
+    except (OSError, ValueError, cv2.error) as exc:
+        raise HTTPException(422, "所选帧不可用") from exc
 
 
 @app.get("/api/videos")
@@ -122,6 +186,7 @@ def retry(key: VideoID):
 def metrics():
     return {
         "search": engine.cache.snapshot(),
+        "reviews": app.state.reviews.counts(),
         "benchmark": (ROOT / "meta.json").exists(),
     }
 
@@ -185,11 +250,18 @@ def moments(body: MomentQuery):
 
 @app.get("/api/report")
 def report():
+    if not Path("results/report.json").is_file():
+        raise HTTPException(
+            409, "本机尚未生成定位实验报告。汇总数据请查阅 benchmarks/summary.json。"
+        )
     return FileResponse("results/report.json")
 
 
 @app.get("/api/cases")
 def cases():
+    if not Path("results/predictions.jsonl").is_file():
+        raise HTTPException(409, "本机尚未生成定位预测。")
+
     def brief(c):
         return {
             **{k: c[k] for k in ("qid", "query", "duration", "relevant_windows")},
@@ -202,15 +274,21 @@ def cases():
         return [brief(json.loads(row)) for row in f]
 
 
-class AgentQuery(Text):
-    video_id: str = Field(pattern="^(?:[a-f0-9]{64}|library)$")
-    planner: Literal["original", "base", "sft", "hybrid"] = "original"
+class AgentQuery(Question):
+    policy: Literal[
+        "adaptive", "static", "ranked", "same", "switch", "uniform", "last", "legacy"
+    ] = "adaptive"
 
 
 @app.post("/api/agent")
 def agent(body: AgentQuery):
     try:
-        return ask_video(engine, body.video_id, body.query, planner=body.planner)
+        if body.policy == "legacy":
+            return ask_video(engine, body.video_id, body.query, planner=body.planner)
+        state = run_sync(engine, body.model_dump())
+        if state["status"] == "needs_input":
+            return invoke(app.state.reviews.submit, body.model_dump(), paused=state)
+        return state
     except KeyError as e:
         raise HTTPException(404, "请先选择本地视频") from e
     except ModelUnavailable as e:

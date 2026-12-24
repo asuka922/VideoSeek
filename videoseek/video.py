@@ -11,6 +11,7 @@ import numpy as np
 
 from localization.decode import decode
 from localization.signals import signals
+from videoseek import media, screen
 from videoseek.features import encode_text, encoder, unit
 
 LIB = Path("data/library")
@@ -29,12 +30,7 @@ def preprocess(frame):
     return ((rgb / 255 - MEAN) / STD).transpose(2, 0, 1)
 
 
-def extract(path):
-    cap = cv2.VideoCapture(str(path))
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    if not cap.isOpened() or not np.isfinite(fps) or fps < 1:
-        cap.release()
-        raise ValueError("Cannot decode this video or read its frame rate")
+def extract(path, timeline=None):
     frames = []
     features = []
 
@@ -43,26 +39,19 @@ def extract(path):
         features.append(encoder("vision").run(None, {"pixel_values": values})[0])
         frames.clear()
 
-    i = sample = 0
-    try:
-        while cap.grab():
-            if i >= round(sample * fps):
-                ok, img = cap.retrieve()
-                if not ok:
-                    raise ValueError("Frame decode failed")
-                frames.append(preprocess(img))
-                if len(frames) == 8:
-                    flush()
-                sample += 1
-            i += 1
+    with media.opened(path) as (container, stream):
+        seconds = media.duration(stream)
+        for frame in media.sample(container, stream, range(int(np.ceil(seconds)))):
+            if timeline is not None:
+                timeline.update(frame)
+            frames.append(preprocess(frame.bgr))
+            if len(frames) == 8:
+                flush()
         if frames:
             flush()
-    finally:
-        cap.release()
     if not features:
         raise ValueError("Empty video")
     feats = np.vstack(features)
-    seconds = i / fps
     # Ignore a final fragment shorter than half a second unless it is the only clip.
     bins = max(1, int(np.ceil((seconds - 0.49) / 2)))
     feats = feats[: 2 * bins]
@@ -71,19 +60,27 @@ def extract(path):
     return unit(feats.reshape(-1, 2, 512).mean(1)), seconds
 
 
+def metadata(path, duration, timeline):
+    info = timeline.info()
+    info.update(screen.index_terms(path, duration, info))
+    return info
+
+
 def index(path):
     LIB.mkdir(parents=True, exist_ok=True)
     with path.open("rb") as file:
         key = hashlib.file_digest(file, "sha256").hexdigest()
     cache = LIB / f"{key}.npy"
     if not cache.exists():
-        matrix, duration = extract(path)
+        timeline = media.Timeline()
+        matrix, duration = extract(path, timeline)
+        info = metadata(path, duration, timeline)
         np.save(cache, matrix)
     else:
-        duration = json.loads(cache.with_suffix(".json").read_text(encoding="utf-8"))[
-            "duration"
-        ]
+        info = json.loads(cache.with_suffix(".json").read_text(encoding="utf-8"))
+        duration = info["duration"]
     entry = {
+        **info,
         "id": key,
         "file": str(path.resolve()),
         "duration": duration,

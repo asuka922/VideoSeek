@@ -2,30 +2,36 @@
 
 **面向本地视频库的多模态问答 Agent** · [实验结果](#实验结果) · [安装与运行](#安装与运行) · [MCP 与工作流](#mcp-与工作流) · [复现实验](#复现实验)
 
-输入「画面里的人是怎么处理面饼的？」这样的中英文问题，VideoSeek 会检索候选视频，定位相关时段，回看关键帧，并在回答中附上可点击的视频来源与时间戳。证据不足时，系统可以查看下一段、改写检索词或拒答。
+你记得一次操作，却不确定它在哪段录屏、最后是否执行成功。导入 MP4，选择一个视频或整个库，问「提交前最后选定的配送方式是什么？之后页面显示的结果是什么？」。相似来源会先请求确认。每条事实都有可点击的时间戳，点开就能核对画面。只有确认页或进度条时，系统会说明缺少什么证据。
 
-本地推理使用 Qwen2.5-0.5B-Instruct 规划工具调用，CLIP ViT-B/32 编码视频与文本，Qwen3-VL-2B-Instruct 读取关键帧。不需要云端模型 API Key。
+自然视频也可以问「画面里的人是怎么处理面饼的？」。系统只分析画面，无法证明后台交易结果，不处理声音。
+
+本地推理使用 CLIP ViT-B/32 编码视频与文本，Qwen3-VL-2B-Instruct 读取关键帧，RapidOCR 读取界面原文。可选 Qwen2.5-0.5B 工具规划适配器、自训练定位器与跨视频排序器。无需云端模型密钥。
 
 ## 系统设计
 
 ```mermaid
 flowchart LR
     Q[中英文问题] --> P[工具规划与参数校验]
-    P -->|事件检索| R[CLIP 召回与列表重排]
-    P -->|视频概览| F[关键帧采样]
-    R --> T[时序定位与回看预算]
-    T --> F
-    F --> V[Qwen3-VL 视觉核验]
-    V -->|继续回看| T
-    V -->|改写检索词| R
-    V -->|证据充分| A[回答与时间戳引用]
-    V -->|证据不足| N[拒答]
+    P -->|事件检索| R[多尺度召回与时段排序]
+    P -->|操作录屏| S[界面文字与视觉候选]
+    R --> C{是否需要选源}
+    S --> C
+    C -->|是| H[保存候选并暂停]
+    H -->|确认后继续| T[按预算读取实际帧]
+    C -->|否| T
+    T --> V[累计观察与缺口判断]
+    V -->|补看或切换来源| T
+    V -->|核验| G{逐条事实有依据}
+    G -->|是| A[回答与帧级引用]
+    G -->|否| N[说明缺口并保留可确认部分]
     P -->|音频或外部事实| N
 ```
 
-- **检索与定位**　对视频分段池化，召回最多 10 个候选。列表重排结合多尺度相似度峰值和全局统计量。对前三个候选运行空洞时序卷积网络，联合预测片段相关性、起点与终点。
-- **工具规划**　用真实检索返回和规则标签构造 400 条弱监督轨迹，拆成 656 个动作。LoRA 训练只监督当前动作与结束标记。默认 `hybrid` 路径由模型选择工具，控制器按预算绑定候选 ID。
-- **证据核验**　每次开放问答至多回看 3 轮、5 个片段。控制器只允许引用已查看的候选。当前支持从多个文件中选择来源，单次回答引用同一视频，仅分析视觉内容。
+- **检索与定位**　普通文件检索在前十做重排。问答使用 10 秒和 40 秒双尺度索引，给最多三个文件各提两段，在同一候选池中比较。低动态录屏入库时额外读取两帧，按问题里少见的文字组合筛选来源。索引文字仅用于找文件，不能作为回答证据。
+- **工具规划**　用真实检索返回和规则标签构造 400 条弱监督轨迹，拆成 656 个动作。LoRA 训练只监督当前动作与结束标记。默认 `hybrid` 对录屏走界面识别，对自然视频优先用规划器，缺少适配器时由本地视觉语言模型规划。响应中分开记录请求模式、实际模式和回退原因。
+- **证据核验**　每轮只看三帧，默认上限六帧，可选三帧或九帧。按显示时间戳解码，逐条绑定文件版本、帧时间和观察。录屏按文字框和时间顺序核对选项与处理结果。自然视频先记录画面，再依据问题判断支持程度。引用有效不保证模型看懂了内容。
+- **故障恢复**　FastAPI 与 SQLite 在单机单进程运行。网页和 MCP 共享同一队列，单卡串行执行。保存每个完成步骤，重启后恢复，失败可显式重试。最多 16 个未完成任务，含等待选择的任务。尚未落盘的推理可能重算。
 - **短视频选择题**　独立的英文评测分支融合三帧初答、八帧复查、时序语义与光流特征。通过学习初答错误风险决定是否执行第二次视觉推理。
 
 ## 实验结果
@@ -72,11 +78,30 @@ uv pip install --find-links data/wheels -r requirements.txt
 
 无需下载模型即可执行协议、时序解码、任务队列和工作流等测试。依赖实验产物的用例会标记为 skipped，生成产物后可用相同命令完整复测。
 
-### 2. 准备视频索引、定位与检索模型
+### 2. 先运行样例
+
+只看演示记录时，安装依赖后可直接执行下面最后一行启动命令。在首页选择「存档」入口。存档不启动生成模型，也不提供原片。运行一次真实问答则先准备公共模型与示例。
 
 ```powershell
 & $py -X utf8 -m tools.fetch
+& $py -X utf8 -m tools.fetch_runner
+& $py -X utf8 -m tools.fetch_vlm
+& $py -X utf8 -m tools.runtime verify quick
 & $py -X utf8 -m videoseek.video
+# 默认使用 Vulkan1。只有一块 Vulkan 设备时可改成 Vulkan0，纯 CPU 设为 none。
+# $env:VIDEOSEEK_GPU = "none"
+& $py -X utf8 -m uvicorn videoseek.app:app --host 127.0.0.1 --port 8732
+```
+
+打开 [视频问答](http://127.0.0.1:8732/)，选择 demo.mp4，问「画面里的人是怎么处理面饼的？」。点击回答下方引用检查原片。右上角查看运行状态。[实验页](http://127.0.0.1:8732/lab) 的历史评测需要相应本地报告。[接口文档](http://127.0.0.1:8732/docs) 列出完整参数。再次启动可使用 [start.cmd](start.cmd)。
+
+基础版直接用 CLIP 自适应窗口和不同来源优先策略。部署训练版可在训练机运行 `python -m tools.runtime export <新目录>`，将目录拷到目标机器后运行 `python -m tools.runtime install <目录>`。只转移 8 个训练产物，已存在的不同权重会阻止安装。规划基座另行获取。运行 `python -m tools.runtime status` 检查存在性，`verify full` 与 [本次发布清单](runtime.json) 逐个比对，重新训练的权重可能与本次记录不同。切换文件后重启服务。
+
+**在新目录里做过的验收**　用独立环境安装锁定依赖，复制校验过的公开文件 2,264,400,885 字节和示例视频，不带实验结果或训练权重。真实 HTTP 问答请求 `hybrid`、实际 `original`，明确返回 `adapter_missing`。系统看了 6 帧，回答画面中的手在用刀切面饼，跳转到 119.419 秒复核通过。该次冷问答 18.09 秒，不含依赖安装、文件复制和入库时间。这是单条冒烟，不是吞吐估计。复测时可在准备好示例后单独运行 `python -m tools.check_quick results/fresh.json`，无需另启服务。
+
+### 3. 可选的全量定位训练
+
+```powershell
 & $py -X utf8 -m tools.prepare
 & $py -X utf8 -m videoseek.features
 & $py -X utf8 -m localization.signals
@@ -89,17 +114,17 @@ uv pip install --find-links data/wheels -r requirements.txt
 
 `tools.fetch` 获取示例视频、标注和 CLIP。`tools.prepare` 默认分段下载公开预计算特征，若已有完整压缩包，可执行 `& $py -m tools.prepare .\moment_detr_features.tar.gz`。上述步骤也会生成定位实验页所需的本地结果。
 
-### 3. 启动视觉问答
+### 4. 调用接口与管理本地索引
 
-```powershell
-& $py -X utf8 -m tools.fetch_runner
-& $py -X utf8 -m tools.fetch_vlm
-# 默认使用 Vulkan1。使用 CPU 推理时取消下一行注释。
-# $env:VIDEOSEEK_GPU = "none"
-& $py -X utf8 -m uvicorn videoseek.app:app --host 127.0.0.1 --port 8732
-```
+| 操作 | 入口与约束 |
+|---|---|
+| 提交与恢复 | `POST /api/reviews` 返回任务 ID，支持 `Idempotency-Key`。通过 `GET /api/reviews/{id}` 查看状态。 |
+| 选择来源 | `needs_input` 时在 `sources` 中选择。向 `POST /api/reviews/{id}/resume` 发送 `video_id` 和当前 `version`。重复版本、已移除来源或已更新索引会返回 409。 |
+| 失败与取消 | `POST /api/reviews/{id}/retry` 从上一个检查点重试可恢复错误，最多三次尝试。`POST /api/reviews/{id}/cancel` 取消尚未完成的任务。 |
+| 回放 | `facts[].ref` 关联 `citations[].id`，`at` 是帧的显示时间。用 `GET /api/videos/{video_id}/frame?at=秒数` 核对画面。历史任务里的 `outdated` 来源须重新检索。 |
+| 同步 | `POST /api/agent` 忙时返回 429，待选时也会保存为可恢复任务。`policy=legacy` 保留原控制器用于对照。 |
 
-打开 [视频问答](http://127.0.0.1:8732/) 或 [API 文档](http://127.0.0.1:8732/docs)。再次启动可以运行 [start.cmd](start.cmd)。首次体验可直接使用原始视觉模型路径，完整的 LoRA 规划和短视频选择题能力需要下文对应的训练步骤。模型或数据更新后请重启服务。
+离线执行 `python -m tools.library list` 查看 ID。先关闭本地服务，再执行 `python -m tools.library rebuild <ID>` 重建旧版索引。`remove <ID>` 将索引移出列表，`restore <ID>` 恢复。旧版备份在 `data/index-history`。移出列表保留原片和问答记录，不等于清除本地数据。设置 `VIDEOSEEK_OCR_INDEX=0` 可以关闭入库时的界面文字预采样。
 
 在另一个 PowerShell 窗口请求全库检索与问答。响应中的 `citations` 包含视频 ID、时间区间和帧时间，`trace` 记录工具调用与回退。
 
@@ -114,7 +139,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8732/api/agent -ContentType
 
 ## MCP 与工作流
 
-[工具服务](workflows/server.py) 通过 stdio 暴露 `search_videos`、`locate_moments`、`ask_video` 和 `choose_answer`，复用本地 FastAPI 服务。使用 `python -m workflows.server` 作为 MCP 客户端的启动命令，工作目录设为仓库根目录，解释器使用项目虚拟环境。
+[工具服务](workflows/server.py) 通过 stdio 提供 `search_videos`、`locate_moments`、`ask_video`、`choose_answer` 和 `start_review`、`read_review`、`continue_review` 七个工具。后三个与网页共用问答任务，恢复时由用户确认候选来源。使用 `python -m workflows.server` 作为 MCP 客户端的启动命令，工作目录设为仓库根目录，使用项目虚拟环境。端口默认为 8732，可用 `VIDEOSEEK_PORT` 指定。
 
 [LangGraph 客户端](workflows/review.py) 在多个来源需要确认时暂停，将候选与进度保存到 SQLite。示例强制单个候选也暂停。恢复时只接受已保存的候选序号。
 
@@ -132,9 +157,31 @@ $thread = Read-Host "输入上一步输出的 thread 值"
 
 重训会改写本地输出。先关闭占用显存的服务，保留需要对比的旧权重与结果。以下命令沿用安装步骤中的 `$py`。
 
+### 工作台、暂停恢复与录屏对照
+
+使用本机合成输入渲染独立的浏览器界面，不读取业务数据库，不需要其他项目。调试、开发、报告三组的标题和字段不重合，报告组使用不同样式。脚本保存本地 MP4、问题和评分标签，应用只接收问题与可见范围。新实验请选择空目录。
+
+```powershell
+uv pip install playwright==1.66.1
+& $py -m playwright install chromium
+& $py -B -m tools.screen_fixture data/repro pilot
+& $py -B -m tools.screen_fixture data/repro dev
+& $py -B -m tools.check_timing data/repro/dev
+& $py -B -m tools.check_reviews_http data/repro/pilot results/repro/service
+& $py -B -m tools.check_ui data/repro/ui --pilot data/repro/pilot --real
+& $py -B -m tools.check_screen_gallery data/repro/dev results/repro/gallery.json
+& $py -B -m tools.check_screen_gallery data/repro/dev results/repro/no-title.json --mask-title
+foreach ($policy in 'uniform','static','adaptive') {
+    & $py -B -m tools.screen_eval data/repro/dev "results/repro/$policy.jsonl" --policy $policy --options '{"early_stop":false}'
+    & $py -B -m tools.screen_score data/repro/dev "results/repro/$policy.jsonl"
+}
+```
+
+6 帧实验禁止提前结束，按相同三帧拼图、原帧 OCR 和预算比较。逐条回答评分要求目标原文、顺序、同一来源和引文时间同时满足。未完成时应拒答，多个可能来源时应先澄清。脚本评分只覆盖界面上可直接核对的文字。真实用户满意度和通用开放问答正确率未测。另可用 `tools.check_support` 诊断文字核验，`tools.demo_regression` 记录公开样片的逐题响应。
+
 ### 训练与复核跨视频时段排序
 
-先完成第 2 步的全量数据准备和原版训练。以下流程单独保存候选、折外模型、损失曲线、固定种子、开发集选择和原始输出。新实验使用空目录。`models/selector.pt` 与训练时的 joint-42 权重配对，更新后重启服务。已有权重时先另存。
+先完成第 3 步的全量数据准备和原版训练。以下流程单独保存候选、折外模型、损失曲线、固定种子、开发集选择和原始输出。新实验使用空目录。`models/selector.pt` 与训练时的 joint-42 权重配对，更新后重启服务。已有权重时先另存。
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS = "1"
@@ -200,7 +247,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 | 目录 | 阅读入口 |
 |---|---|
-| [videoseek](videoseek/) | [API](videoseek/app.py) · [检索](videoseek/retrieval.py) · [Agent 控制器](videoseek/video_agent.py) |
+| [videoseek](videoseek/) | [API](videoseek/app.py) · [检索](videoseek/retrieval.py) · [问答控制器](videoseek/review.py) · [事实核验](videoseek/verification.py) · [任务恢复](videoseek/tasks.py) |
 | [localization](localization/) | [时序网络](localization/network.py) · [区间解码](localization/decode.py) · [列表重排](localization/catalog_train.py) |
 | [sft](sft/) | [轨迹构造](sft/build.py) · [动作协议](sft/protocol.py) · [LoRA 训练](sft/train.py) |
 | [qa](qa/) | [特征融合](qa/signals.py) · [纠错训练](qa/fit.py) · [复查预算](qa/budget.py) |

@@ -1,5 +1,6 @@
 """Small reproducible scenario test on the public demo only. No private videos."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -23,7 +24,10 @@ QUESTIONS = [
 ]
 
 
-def check():
+def check(output):
+    if output.exists():
+        raise FileExistsError("choose a fresh --output")
+    output.parent.mkdir(parents=True, exist_ok=True)
     records = []
     for q in QUESTIONS:
         r = requests.post(
@@ -38,25 +42,22 @@ def check():
             flush=True,
         )
         if r.ok:
-            tools = value["trace"]
-            refs = [
-                s
-                for item in tools
-                if item["tool"] == "inspect_frames"
-                for s in item["evidence"]
-            ]
-            assert len(refs) <= 5
+            refs = value["evidence"]
+            assert len(refs) * 3 <= value["request"]["budget"]
+            assert all(v["video_id"] == KEY for v in refs)
             if value["status"] == "answered":
                 assert value["citation"] in refs
                 assert all(c in refs for c in value["citations"])
             else:
                 assert value["citation"] is None
         records.append(value)
-        Path("results/agent-cases.json").write_text(
+        output.write_text(
             json.dumps(records, ensure_ascii=False, indent=2), encoding="utf8"
         )
     assert all("trace" in row for row in records)
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, default=Path("results/agent-cases.json"))
+    check(**vars(parser.parse_args()))

@@ -15,6 +15,8 @@ from langgraph.types import Command, interrupt
 from langsmith import tracing_context
 from mcp import Client, StdioServerParameters
 
+from videoseek.evidence import select_source
+
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "source-review.sqlite"
 
@@ -25,6 +27,7 @@ def local_client():
             command=sys.executable,
             args=["-X", "utf8", "-m", "workflows.server"],
             cwd=ROOT,
+            env={"VIDEOSEEK_PORT": os.environ.get("VIDEOSEEK_PORT", "8732")},
         ),
         read_timeout_seconds=200,
     )
@@ -72,7 +75,10 @@ def workflow(client, store):
             raise ValueError("Invalid candidate")
         if index == 0:
             return {"status": "cancelled"}
-        return {"video_id": options[index - 1]["id"], "status": "chosen"}
+        return {
+            "video_id": select_source(options, options[index - 1]["id"]),
+            "status": "chosen",
+        }
 
     def auto(state):
         return {"video_id": state["hits"][0]["id"], "status": "chosen"}

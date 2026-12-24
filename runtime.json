@@ -1,0 +1,210 @@
+{
+  "version": "4.0",
+  "locator": {
+    "name": "joint-42",
+    "decode": 4.0
+  },
+  "selector_format": 1,
+  "files": {
+    "tokenizer.json": {
+      "group": "clip",
+      "bytes": 2224119,
+      "sha256": "f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd"
+    },
+    "vision.onnx": {
+      "group": "clip",
+      "bytes": 351685709,
+      "sha256": "fd6e1402a588279d1723c7534d4bcba5bc0b14b47dfab0e46f8c47b8270d7d40"
+    },
+    "text.onnx": {
+      "group": "clip",
+      "bytes": 254058553,
+      "sha256": "3f6571f5bad13a97c469c1622e1cfc4d9aef78b79fdbfcff804ca357bfada8cc"
+    },
+    "runner/llama-server.exe": {
+      "group": "runner",
+      "bytes": 13388288,
+      "sha256": "b2d69716555a81e2fd05d434779bee478508d1a6ab944575b6c1ab30834740fd"
+    },
+    "runner/llama.dll": {
+      "group": "runner",
+      "bytes": 2440192,
+      "sha256": "a59ffd3c1779138300fcaa66786e90b512e329775432f30aebf220aa4731b5f4"
+    },
+    "runner/ggml.dll": {
+      "group": "runner",
+      "bytes": 96768,
+      "sha256": "bfa2a756a743d814656574303cc263476c0eb93672b0e442bfa7b24cfc8211d1"
+    },
+    "runner/ggml-base.dll": {
+      "group": "runner",
+      "bytes": 780800,
+      "sha256": "be8ff062c9d517163995ecf516cdfe5b3e5fdc3a7af43727b796597385a0e401"
+    },
+    "runner/mtmd.dll": {
+      "group": "runner",
+      "bytes": 1241600,
+      "sha256": "29ee73325015c7b00604596ca7ee3515f571e4d2391072155d6c3399fe45a43f"
+    },
+    "runner/llama-common.dll": {
+      "group": "runner",
+      "bytes": 8020992,
+      "sha256": "4c994b3acfe5963c9571515371994abbf194ed6dcfb1fd01efc16d3399f985af"
+    },
+    "runner/ggml-vulkan.dll": {
+      "group": "runner",
+      "bytes": 60299776,
+      "sha256": "b25c8a4b7fc5df2087f13e9ad15336bcb772c7d4fac682279402d1d14bf80b14"
+    },
+    "runner/libomp140.x86_64.dll": {
+      "group": "runner",
+      "bytes": 634936,
+      "sha256": "9ab1cb787e52b2a36133899c01c1db1f876067d1471cd224ead85f40a8152b99"
+    },
+    "runner/ggml-rpc.dll": {
+      "group": "runner",
+      "bytes": 149504,
+      "sha256": "0138a9d67d78f6ae4c30753e5a0656e94116e311d4882edee926cf3e825246bd"
+    },
+    "runner/ggml-cpu-alderlake.dll": {
+      "group": "runner",
+      "bytes": 1136640,
+      "sha256": "b76494a5bc4767b4c36fc917ebec5fb6f44d434adffa982305a43d1df28b7b82"
+    },
+    "runner/ggml-cpu-cannonlake.dll": {
+      "group": "runner",
+      "bytes": 1375744,
+      "sha256": "58423743820847ce747d2b4b435fe743e435cb705695ee602ebae55a61b9ff43"
+    },
+    "runner/ggml-cpu-cascadelake.dll": {
+      "group": "runner",
+      "bytes": 1361920,
+      "sha256": "d1338d7f3b84fb751ff13a02ee6990c341e8bebc5faf5e2e6225d54c6d65ca97"
+    },
+    "runner/ggml-cpu-cooperlake.dll": {
+      "group": "runner",
+      "bytes": 1362432,
+      "sha256": "955c1db8474d31a3c3ac6d48814da7228b8b96292e70b5c4725b528726d96041"
+    },
+    "runner/ggml-cpu-haswell.dll": {
+      "group": "runner",
+      "bytes": 1141760,
+      "sha256": "29aa6fe848c78ce5bb3ebc3f61372dd31b80c4a536432e92c6c871a79ac349fa"
+    },
+    "runner/ggml-cpu-icelake.dll": {
+      "group": "runner",
+      "bytes": 1368576,
+      "sha256": "1e37dd8e69d467120c50695a20e670b92df2496ec2d50f66e4df415081f73b32"
+    },
+    "runner/ggml-cpu-ivybridge.dll": {
+      "group": "runner",
+      "bytes": 1035264,
+      "sha256": "e210bace2be5b111999d7fc502778cf969f69e7f602c7de6797054c8e9856563"
+    },
+    "runner/ggml-cpu-piledriver.dll": {
+      "group": "runner",
+      "bytes": 1037824,
+      "sha256": "62b3fd0dd41918d1008c0a3eec8e710a7d8a3ec4b65147fd1c3333c9786606c5"
+    },
+    "runner/ggml-cpu-sandybridge.dll": {
+      "group": "runner",
+      "bytes": 1015808,
+      "sha256": "7da4dbf6b387244689029827e75ab63d78ba6899321c535d9fd9c758cdf71008"
+    },
+    "runner/ggml-cpu-sapphirerapids.dll": {
+      "group": "runner",
+      "bytes": 1637888,
+      "sha256": "76e430b03c886617929a6dadb3f7c6e8d1d3398b3920eecab3ae71b15664ac5e"
+    },
+    "runner/ggml-cpu-skylakex.dll": {
+      "group": "runner",
+      "bytes": 1369088,
+      "sha256": "9bd1862e49707d5737deca5e4d93f58a8643881864a1be3f96bb8dfefdb9424d"
+    },
+    "runner/ggml-cpu-sse42.dll": {
+      "group": "runner",
+      "bytes": 856064,
+      "sha256": "65cc800118cfd368043f186f7c3c0daa21352a4d7e5ffb8c59af48049c37aef8"
+    },
+    "runner/ggml-cpu-x64.dll": {
+      "group": "runner",
+      "bytes": 847872,
+      "sha256": "853e44dbe3a123d67fd59b1af9d8db311b57ef3768bca01cae15d28c73700512"
+    },
+    "runner/ggml-cpu-zen4.dll": {
+      "group": "runner",
+      "bytes": 1369600,
+      "sha256": "db64cacbeeacc2d2b1203cf8e0daad83796538ce8252f22a961090d23b3e361d"
+    },
+    "qwen/Qwen3VL-2B-Instruct-Q4_K_M.gguf": {
+      "group": "vlm",
+      "bytes": 1107409952,
+      "sha256": "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+    },
+    "qwen/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf": {
+      "group": "vlm",
+      "bytes": 445053216,
+      "sha256": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+    },
+    "joint-42.pt": {
+      "group": "locator",
+      "bytes": 76925,
+      "sha256": "c7f2afcc0e4b2b52f0c3d4bd4b9358cc3d905e33e165507427a8ff6e8d65b674"
+    },
+    "selector.pt": {
+      "group": "moments",
+      "bytes": 42381,
+      "sha256": "f00cefdc7bb11827309f77f47fc7a9d41f831e4728895832f46ba786cbb0662c"
+    },
+    "catalog-ranker.json": {
+      "group": "files",
+      "bytes": 938,
+      "sha256": "e3104ab544fa25b4544ac977421239e55eb8b51d4b24537b40ed4b03d02292b2"
+    },
+    "review-policy.json": {
+      "group": "review",
+      "bytes": 8883,
+      "sha256": "3ebd70cf31527cab7fed0ebaba8ed33b89ce9073bcddf43ea394ad25daa2645f"
+    },
+    "planner-base/config.json": {
+      "group": "planner",
+      "bytes": 659,
+      "sha256": "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45"
+    },
+    "planner-base/model.safetensors": {
+      "group": "planner",
+      "bytes": 988097824,
+      "sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
+    },
+    "planner-base/tokenizer.json": {
+      "group": "planner",
+      "bytes": 7031645,
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+    },
+    "planner-base/tokenizer_config.json": {
+      "group": "planner",
+      "bytes": 7305,
+      "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583"
+    },
+    "tool-lora/adapter_config.json": {
+      "group": "adapter",
+      "bytes": 919,
+      "sha256": "4437d79d24350a5d88b6c08d46ec24c03ca9f4a297c0252932c48d1b279e271d"
+    },
+    "tool-lora/adapter_model.safetensors": {
+      "group": "adapter",
+      "bytes": 4350392,
+      "sha256": "da6534a175a754517c39f9ff574a660066517c42a73c5623ffb673159a183961"
+    },
+    "qa-verifier.json": {
+      "group": "quiz",
+      "bytes": 6525,
+      "sha256": "663119667662fa874234b3ff20615eb38537ad3c3d6d088bb82af62c01382e1b"
+    },
+    "qa-risk.json": {
+      "group": "quiz",
+      "bytes": 2873,
+      "sha256": "e47fda9ca88794ac8f414ab360c0d10b6cbfa20397c66296d75fe4656f981434"
+    }
+  }
+}

@@ -200,8 +200,10 @@ class Queue:
         try:
             if not self.entry(key):
                 path = self.media / (key + ".mp4")
-                matrix, duration = video.extract(path)
+                timeline = video.media.Timeline()
+                matrix, duration = video.extract(path, timeline)
                 entry = {
+                    **video.metadata(path, duration, timeline),
                     "id": key,
                     "duration": duration,
                     "file": str(path.resolve()),

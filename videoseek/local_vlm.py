@@ -78,6 +78,7 @@ class LocalVLM:
             if gpu != "none"
             else ["-ngl", "0", "--no-mmproj-offload"]
         )
+        Path("data").mkdir(exist_ok=True)
         with Path("data/vlm.log").open("wb") as out:
             self.process = subprocess.Popen(
                 args,
