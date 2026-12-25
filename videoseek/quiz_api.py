@@ -20,7 +20,7 @@ ROOT = Path("data/qa/videos")
 
 
 class Question(BaseModel):
-    policy: Literal["always", "risk"] = "always"
+    policy: Literal["always", "risk", "bounded"] = "always"
     video_id: str = Field(pattern="^(?:[a-f0-9]{64}|library)$")
     query: str = Field(min_length=1, max_length=320)
     options: list[str] = Field(min_length=2, max_length=4)
@@ -180,7 +180,7 @@ def endpoints(get_engine):
         return FileResponse(resolve(case_id, source)[1], media_type="video/mp4")
 
     @api.post("/api/qa-eval/{case_id}/retry")
-    def retry(case_id: int, policy: Literal["always", "risk"] = "always"):
+    def retry(case_id: int, policy: Literal["always", "risk", "bounded"] = "always"):
         row, path = resolve(case_id, "target")
         if not SLOTS.acquire(blocking=False):
             raise Busy()

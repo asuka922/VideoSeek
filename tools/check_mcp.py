@@ -79,9 +79,10 @@ async def verify(db):
             video_id=target,
             question="What kind of place is shown?",
             options=["A market with food stalls", "A ski resort", "An underwater cave"],
-            policy="risk",
+            policy="bounded",
         )
         assert choice["video_id"] == target
+        assert choice["review_bound"]["skip"] == (choice["vlm_calls"] == 1)
         try:
             await execute(client, db, "demo", "resume", choice=index)
         except ValueError:

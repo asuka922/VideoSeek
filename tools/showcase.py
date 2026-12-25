@@ -20,8 +20,8 @@ from videoseek.jobs import Queue
 
 FULL = "活动报名-完整.mp4"
 CUT = "活动报名-仅进度.mp4"
-CHANGE = "活动报名中，参加场次从什么改成了什么？按先后说出两项。"
-RESULT = "活动报名最后显示的处理结果是什么？"
+CHANGE = "这次活动报名一开始选的哪场，后来换到了哪场？"
+RESULT = "活动报名成功了吗？"
 
 
 def render(folder):
@@ -132,6 +132,8 @@ def check(app, ids):
         full = wait(http, base, submit(http, base, ids[FULL], RESULT), done)
         missing = wait(http, base, submit(http, base, ids[CUT], RESULT), done)
         assert full["status"] == "answered" and "报名成功" in full["answer"]
+        outcome = full["facts"][0]
+        assert outcome["text"] == "报名成功" and 20 <= outcome["at"] < 26
         assert missing["status"] == "abstained" and not missing["citations"]
         for task in (answer, full, missing):
             usage = task["usage"]
@@ -144,6 +146,7 @@ def check(app, ids):
             "answered": answer["answer"],
             "citation_pts": times,
             "outcome": full["answer"],
+            "outcome_pts": outcome["at"],
             "cut": missing["status"],
             "duplicate_http": 409,
             "restored": True,

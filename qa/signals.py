@@ -6,6 +6,14 @@ import numpy as np
 
 from videoseek.features import encode_text, tokenizer
 
+LOG_FLOOR = -12.0
+LOG_SCALE = 5.0
+
+
+def log_feature(logprob):
+    return min(0.0, max(LOG_FLOOR, logprob)) / LOG_SCALE
+
+
 NAMES = [
     "first_logit",
     "first_vote",
@@ -130,9 +138,9 @@ def make(q, opts, vec, flow, first, second, vectors):
         g = 0 if upper else speed
         result.append(
             [
-                max(-12, first["logits"][i]) / 5,
+                log_feature(first["logits"][i]),
                 int(first["pick"] == i),
-                max(-12, second["logits"][i]) / 5,
+                log_feature(second["logits"][i]),
                 int(second["pick"] == i),
                 s.mean() * 40,
                 s.max() * 40,

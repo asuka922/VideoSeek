@@ -1,4 +1,4 @@
-# Only reviewed source trees, the public guide and aggregate metrics are published.
+# Publish reviewed sources, the guide, aggregate metrics and one curated demo.
 # Add explicit exceptions for new top-level files or packages.
 *
 !/.gitignore
@@ -60,3 +60,7 @@ __pycache__/
 *.safetensors
 *.pt
 *.gguf
+
+# Never allow arbitrary uploads or clips from the local library.
+!/media/
+!/media/VideoSeek-demo.mp4

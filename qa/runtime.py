@@ -13,7 +13,7 @@ from videoseek.video_agent import SLOTS
 from .motion import frame_vectors, inspect, sample
 from .review import review
 from .risk import decide
-from .signals import NAMES, encode_phrases, make, phrases
+from .signals import LOG_FLOOR, LOG_SCALE, NAMES, encode_phrases, make, phrases
 from .vision import frame_strip, predict
 
 
@@ -28,6 +28,33 @@ def corrected(q, opts, vectors, vec, flow, first, second, coef):
     x = make(q, opts, vec, flow, first, second, vectors)
     scores = x @ coef
     return {"pick": int(scores.argmax()), "scores": scores.round(5).tolist()}
+
+
+def review_bound(features, coef):
+    """Certify only the winning index, never the final scores or answer correctness.
+
+    Centering cancels in pairwise differences. The missing vote can change a
+    difference by at most one, and the clipped log probability by |floor|/scale.
+    """
+    if not np.isfinite(coef).all() or coef.shape != (len(NAMES),):
+        raise ValueError("Invalid verifier coefficients")
+    log, vote = NAMES.index("second_logit"), NAMES.index("second_vote")
+    weights = coef.copy()
+    weights[[log, vote]] = 0
+    scores = features @ weights
+    lead, winner = np.argsort(scores)[-2:]
+    margin = float(scores[winner] - scores[lead])
+    bound = float(abs(coef[log]) * (-LOG_FLOOR / LOG_SCALE) + abs(coef[vote]))
+    # Allow for rounding even when large opposing terms nearly cancel.
+    scale = float((np.abs(features) @ np.abs(weights)).max()) + bound
+    if not np.isfinite(scale):
+        raise ValueError("Invalid verifier scale")
+    return {
+        "candidate": int(winner),
+        "margin": margin,
+        "bound": bound,
+        "skip": margin > bound + 1e-10 * max(1.0, scale),
+    }
 
 
 def rank_bank(ids, matrix, q, opts, vectors, expand):
@@ -47,22 +74,40 @@ def answer_file(path, q, opts, vectors=None, *, policy="always"):
     first = predict(image, q, opts)
     vec, flow, ts, grid = inspect(path)
     risk = None
+    decision = {}
+    needs_review = True
+    candidate = first["pick"]
+    coef = None
     if policy == "risk":
         risk, needs_review = decide(q, opts, vectors, vec, flow, first)
-        if not needs_review:
-            return {
-                "risk": risk,
-                "vlm_calls": 1,
-                "base": first["pick"],
-                "dense": None,
-                "selected": first["pick"],
-                "scores": None,
-                "frames": frames,
-                "review": [],
-            }
+    elif policy == "bounded":
+        coef = verifier()
+        missing = {"pick": -1, "logits": [0.0] * len(opts)}
+        partial = make(q, opts, vec, flow, first, missing, vectors)
+        check = review_bound(partial, coef)
+        decision["review_bound"] = check
+        needs_review = not check["skip"]
+        candidate = check["candidate"]
+    elif policy != "always":
+        raise ValueError("Unknown review policy")
+    if not needs_review:
+        return {
+            **decision,
+            "risk": risk,
+            "vlm_calls": 1,
+            "base": first["pick"],
+            "dense": None,
+            "selected": candidate,
+            "scores": None,
+            "frames": frames,
+            "review": [],
+        }
     dense = review(grid, q, opts)
-    out = corrected(q, opts, vectors, vec, flow, first, dense, verifier())
+    out = corrected(
+        q, opts, vectors, vec, flow, first, dense, verifier() if coef is None else coef
+    )
     return {
+        **decision,
         "risk": risk,
         "vlm_calls": 2,
         "base": first["pick"],

@@ -8,7 +8,9 @@ MARK = re.compile(
     r"\s*[:：#]?\s*([a-zA-Z0-9][a-zA-Z0-9_-]{2,47})(?![a-zA-Z0-9_-])",
     re.IGNORECASE,
 )
-FIELD = re.compile(r"^(?:是|为|从|修改|变更|前后|改成|选[的择]|[，,、?？]|$)")
+FIELD = re.compile(
+    r"^(?:是|为|从|修改|变更|前后|改成|选[的择]|一开始|起初|原先|先选|[，,、?？]|$)"
+)
 TITLE = re.compile(r"^(?:录屏|视频|中|时|的录屏|的界面|最初|最后|最终|提交|页面)")
 WIDGET = re.compile(
     r"通知|导航|点击|提醒|返回|未读|^(?:查看|打开|更改|编辑)(?:详情|选项|信息)$"
@@ -46,6 +48,25 @@ def reliable_field(question, label, value):
         return False
     tail = question.rsplit(label, 1)[-1].lstrip()
     return bool(FIELD.search(tail) and not TITLE.search(tail))
+
+
+def implied_field(question, label, lines):
+    """Only accept a compatible field type or an explicit reference to this form."""
+    if re.search(r"哪场|哪一场|时间|几点|时段", question):
+        return bool(re.search(r"场次|时段|时间|日期", label))
+    if not re.search(r"哪一项|哪项|哪个选项", question):
+        return False
+    # If the question names a specific field after the page title, do not
+    # silently substitute the only changing field when the requested one is absent.
+    return any(
+        len(title) >= 2
+        and title != label
+        and re.search(
+            re.escape(title) + r"(?:时|中|里)?[，, ]*(?:先选|最初|一开始|起初|原来)",
+            question,
+        )
+        for title in lines
+    )
 
 
 def direction(rows, goal, labels, results, confirms, inflight):

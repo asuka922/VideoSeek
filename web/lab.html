@@ -148,7 +148,7 @@ nav{flex-wrap:wrap;gap:6px}.row button,.action{background:var(--lime);color:#182
 <label>视频范围<select id="quizVid" aria-label="自测视频"></select></label>
 <label>英文题目<textarea required id="quizStem" rows="2" maxlength="320" aria-label="英文题目" placeholder="What is happening in the video?"></textarea></label>
 <label>候选答案 · 每行一个，全程保留原顺序<textarea required id="quizChoices" rows="5" aria-label="候选答案" placeholder="帧级引用可填 2–5 项，历史模式可填 2–4 项"></textarea></label>
-<label>取帧策略<select id="quizPolicy" aria-label="自测策略"><option value="point">帧级引用 · 学习选帧</option><option value="uniform">帧级引用 · 均匀取帧</option><option value="clip">帧级引用 · CLIP 选帧</option><option value="always">历史模式 · 每题复查</option><option value="risk">历史模式 · 按初答风险复查</option></select></label>
+<label>取帧策略<select id="quizPolicy" aria-label="自测策略"><option value="point">帧级引用 · 学习选帧</option><option value="uniform">帧级引用 · 均匀取帧</option><option value="clip">帧级引用 · CLIP 选帧</option><option value="always">历史模式 · 每题复查</option><option value="risk">历史模式 · 按初答风险复查</option><option value="bounded">按重排分差复查</option></select></label>
 <div id="groundOptions">
 <label>看帧上限<select id="groundBudget" aria-label="帧数"><option value="6">6 帧</option><option value="3">3 帧</option></select></label>
 <label>引用方式<select id="groundCite" aria-label="引用方式"><option value="point">学习选择引用</option><option value="reader">保留视觉模型引用</option><option value="clip">CLIP 引用</option></select></label>
@@ -185,7 +185,7 @@ nav{flex-wrap:wrap;gap:6px}.row button,.action{background:var(--lime);color:#182
 <small id="trialType"></small><h2 id="trialStem"></h2><ol type="A" id="trialOptions"></ol>
 <div id="trialVotes"></div>
 <details><summary>哪些信号改变了选项分数？</summary><div id="trialExplain"></div></details>
-<select id="trialPolicy" aria-label="重跑复查策略"><option value="always">每题复查</option><option value="risk">按初答风险复查</option></select>
+<select id="trialPolicy" aria-label="重跑复查策略"><option value="always">每题复查</option><option value="risk">按初答风险复查</option><option value="bounded">按重排分差复查</option></select>
 <button id="trialRetry" class="action">用标注视频重新推理</button><p id="trialResult" aria-live="polite"></p>
 </div></div>
 <details class="box"><summary>题型分解、消融与限制</summary><div class="nowrap"><table id="labMetrics"></table></div>
@@ -536,10 +536,15 @@ $('trialRetry').onclick=async()=>{
  $('trialResult').textContent='从原视频重新抽帧并推理…'
  try{
   const x=await api('/api/qa-eval/'+row.id+'/retry?policy='+$('trialPolicy').value,{method:'POST'})
-  const detail=x.dense===null?'跳过复查':'复查 '+letter(x.dense)
+  const detail=(x.dense===null?'跳过复查':'复查 '+letter(x.dense))+boundDetail(x)
   if(chosenRow===row)$('trialResult').textContent='现场初答 '+letter(x.base)+'，'+detail+'，最终 '+letter(x.selected)+'。视觉调用 '+x.vlm_calls+' 次。'+(x.selected===row.selected?'与全量复查存档一致。':'与全量复查存档不同。')
  }catch(e){if(chosenRow===row)$('trialResult').textContent=e.message}
  finally{runningTrial=false;$('trialRetry').disabled=false}
+}
+function boundDetail(x){
+ const b=x.review_bound
+ if(!b)return ''
+ return '（重排分差 '+b.margin.toFixed(4)+(b.skip?' 超过':' 未明确超过')+' 复查影响上限 '+b.bound.toFixed(4)+'）'
 }
 const modernQuiz=()=>['uniform','point','clip'].includes($('quizPolicy').value)
 $('quizPolicy').onchange=()=>{$('groundOptions').hidden=!modernQuiz()}
@@ -591,7 +596,7 @@ $('newQuiz').onsubmit=async ev=>{
   }
   player.onloadedmetadata=null
   node('p',output,res.routes?'原检索 '+res.routes.stem+' → 扩展检索 '+res.routes.expanded:res.video_name)
-  node('p',output,'初答 '+choices[res.base]+'　·　'+(res.dense===null?'跳过复查':'复查 '+choices[res.dense])+'　·　视觉调用 '+res.vlm_calls+' 次')
+  node('p',output,'初答 '+choices[res.base]+'　·　'+(res.dense===null?'跳过复查':'复查 '+choices[res.dense])+boundDetail(res)+'　·　视觉调用 '+res.vlm_calls+' 次')
   node('strong',output,'最终选择　'+choices[res.selected])
   player.src='/api/videos/'+res.video_id;player.hidden=false
  }catch(e){output.textContent=e.message}

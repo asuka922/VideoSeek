@@ -132,6 +132,48 @@ class ScreenControls(unittest.TestCase):
         verification.verify(state, no_model)
         self.assertEqual(state["status"], "abstained")
 
+    def test_status_in_question_requires_actual_result_and_no_conflict(self):
+        weak = words("报名成功")
+        weak[0]["confidence"] = 0.89
+        for lines, expected in [
+            ([words("报名成功")], "报名成功"),
+            ([words("报名失败")], "报名失败"),
+            ([words("正在处理")], None),
+            ([words("报名成功", "确认提交")], None),
+            ([weak], None),
+            ([words("报名成功"), words("报名失败")], None),
+            ([words("如何报名成功？")], None),
+        ]:
+            with self.subTest(lines=lines):
+                state, _ = scene("活动报名成功了吗？", lines + [[]] * (3 - len(lines)))
+                verification.verify(state, no_model)
+                if expected is None:
+                    self.assertEqual(state["status"], "abstained")
+                else:
+                    self.assertEqual([f["text"] for f in state["facts"]], [expected])
+
+    def test_implicit_field_requires_a_unique_confirmed_change(self):
+        question = "报名时一开始选的哪场，后来换到了哪场？"
+        for other, expected in [
+            ("", "answered"),
+            ("补考场次", "abstained"),
+        ]:
+            before, after = words("参加场次", "周一"), words("参加场次", "周三")
+            if other:
+                for lines, value in [(before, "下午"), (after, "上午")]:
+                    for box in words(other, value):
+                        box["bbox"][0] += 400
+                        box["bbox"][2] += 400
+                        lines.append(box)
+            state, _ = scene(question, [before, after + words("核对信息"), []])
+            verification.verify(state, no_model)
+            self.assertEqual(state["status"], expected)
+        state, _ = scene(
+            question, [words("参加场次", "周一"), words("参加场次", "周三"), []]
+        )
+        verification.verify(state, no_model)
+        self.assertEqual(state["status"], "abstained")
+
     def test_text_only_cannot_claim_corroboration_from_a_title(self):
         state, view = scene(
             "房间预订最初选的场地是什么？",

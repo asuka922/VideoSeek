@@ -98,6 +98,48 @@ class TestProtocol(unittest.TestCase):
         )
         self.assertIsNone(reply["dense"])
 
+    def test_review_bound_handles_ties_and_signed_weights(self):
+        log, vote = NAMES.index("second_logit"), NAMES.index("second_vote")
+        for n in (2, 3, 4):
+            for sign in (-1, 1):
+                coef = np.zeros(len(NAMES))
+                coef[0], coef[log], coef[vote] = 1, sign, -0.6 * sign
+                x = np.zeros((n, len(NAMES)))
+                x[1, 0] = 3
+                self.assertFalse(runtime.review_bound(x, coef)["skip"])
+                x[1, 0] += 0.01
+                decision = runtime.review_bound(x, coef)
+                self.assertTrue(decision["skip"])
+                for i in range(n):
+                    y = x.copy()
+                    y[:, log] = -2.4
+                    y[i, log] = 0
+                    y[i, vote] = 1
+                    y -= y.mean(0)
+                    self.assertEqual(int((y @ coef).argmax()), decision["candidate"])
+
+    def test_early_exit_can_correct_the_first_answer(self):
+        coef = np.zeros(len(NAMES))
+        coef[NAMES.index("clip_avg")] = 1
+        coef[NAMES.index("second_vote")] = 1
+        features = np.zeros((2, len(NAMES)))
+        features[1, NAMES.index("clip_avg")] = 2
+        with (
+            patch("qa.runtime.frame_strip", return_value=("picture", [1, 2, 3])),
+            patch("qa.runtime.predict", return_value={"pick": 0}),
+            patch("qa.runtime.inspect", return_value=(None, None, None, "grid")),
+            patch("qa.runtime.make", return_value=features),
+            patch("qa.runtime.review") as second,
+            patch("qa.runtime.verifier", return_value=coef),
+        ):
+            reply = runtime.answer_file("v", "q", ["a", "b"], {}, policy="bounded")
+        second.assert_not_called()
+        self.assertEqual(
+            (reply["base"], reply["selected"], reply["vlm_calls"]), (0, 1, 1)
+        )
+        self.assertIsNone(reply["scores"])
+        self.assertTrue(reply["review_bound"]["skip"])
+
     def test_failed_request_releases_slot(self):
         with (
             patch("qa.runtime.encode_phrases", side_effect=ValueError("missing")),

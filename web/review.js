@@ -103,8 +103,8 @@ function renderFiles() {
     make('small',info,time(v.duration));
   }
 }
-const demoChange='活动报名中，参加场次从什么改成了什么？按先后说出两项。';
-const demoResult='活动报名最后显示的处理结果是什么？';
+const demoChange='这次活动报名一开始选的哪场，后来换到了哪场？';
+const demoResult='活动报名成功了吗？';
 function askDemo(source, question) {
   if (state.submitting) return;
   $('mode').value='screen'; $('screenReader').value='ocr'; $('confirm').value='auto';

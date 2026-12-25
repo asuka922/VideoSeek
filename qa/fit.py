@@ -10,7 +10,7 @@ import torch.nn.functional as F
 
 from .cache import CACHE
 from .prepare import read
-from .signals import NAMES, encode_phrases, make, phrases
+from .signals import LOG_FLOOR, LOG_SCALE, NAMES, encode_phrases, make, phrases
 
 OUT = Path("results/qa")
 MODEL = Path("models/qa-verifier.json")
@@ -62,7 +62,7 @@ def predict(x, mask, model):
     return (x @ torch.tensor(model["coef"], dtype=x.dtype)).masked_fill(~mask, -1e6)
 
 
-def fit(train, dev, alpha, with_flow=True):
+def fit(train, dev, alpha, with_flow=True, *, review_penalty=0.0):
     rows, x, mask = train
     vr, v, valid = dev
     y = torch.tensor([r["gold"] for r in rows])
@@ -80,6 +80,11 @@ def fit(train, dev, alpha, with_flow=True):
         gap = scores[indices, wrong] - scores[indices, y]
         hard = F.softplus(gap[missed] + 0.3).mean()
         loss = F.cross_entropy(scores, y) + alpha * hard + 0.002 * w.square().sum()
+        if review_penalty:
+            # Limit worst-case score movement of the expensive second pass.
+            radius = (-LOG_FLOOR / LOG_SCALE) * w[NAMES.index("second_logit")].abs()
+            radius = radius + w[NAMES.index("second_vote")].abs()
+            loss = loss + review_penalty * radius.square()
         loss.backward()
         if not with_flow:
             w.grad[9:] = 0.0

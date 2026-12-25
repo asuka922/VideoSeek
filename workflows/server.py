@@ -100,12 +100,20 @@ class Answer(BaseModel):
         return self
 
 
+class ReviewBound(BaseModel):
+    candidate: int = Field(ge=0, le=3)
+    margin: float = Field(ge=0, allow_inf_nan=False)
+    bound: float = Field(ge=0, allow_inf_nan=False)
+    skip: bool
+
+
 class Choice(BaseModel):
     video_id: ID
     selected: int
     choice: str
     vlm_calls: Literal[1, 2]
     risk: float | None
+    review_bound: ReviewBound | None = None
 
 
 async def request(endpoint, payload, *, request_key=None):
@@ -179,16 +187,29 @@ async def choose_answer(
     video_id: ID,
     question: Query,
     options: Annotated[list[str], Field(min_length=2, max_length=4)],
-    policy: Literal["always", "risk"] = "risk",
+    policy: Literal["always", "risk", "bounded"] = "risk",
 ) -> Choice:
-    """Answer an English short-video multiple choice question. The index is zero-based. Risk mode can skip the second VLM call."""
+    """Answer an English short-video multiple choice question. The index is zero-based. Bounded mode skips review only if it cannot change the winning option."""
     data = await request(
         "quiz",
         {"video_id": video_id, "query": question, "options": options, "policy": policy},
     )
     if data["video_id"] != video_id or not 0 <= data["selected"] < len(options):
         raise ValueError("Invalid reply from video model.")
-    return Choice(choice=options[data["selected"]], **data)
+    result = Choice(choice=options[data["selected"]], **data)
+    if policy == "bounded":
+        check = result.review_bound
+        if (
+            check is None
+            or check.candidate >= len(options)
+            or check.skip != (result.vlm_calls == 1)
+            or (
+                check.skip
+                and (check.margin <= check.bound or check.candidate != result.selected)
+            )
+        ):
+            raise ValueError("Invalid review decision from video model.")
+    return result
 
 
 TaskID = Annotated[str, Field(pattern="^[a-f0-9]{32}$")]

@@ -2,7 +2,7 @@
 
 import re
 
-from videoseek import controls
+from videoseek import choices, controls
 from videoseek.evidence import finish, proof, stop
 from videoseek.video_agent import TEXT, enum
 
@@ -176,12 +176,14 @@ def form_pairs(regions):
 def target_values(rows, question):
     """Use only an unambiguous spatial neighbour, even when OCR lines are reordered."""
     labels = {}
+    implied = {}
+    change = choices.goal(question) == "change"
     for row in rows:
         regions = row["regions"]
         for left, right in form_pairs(regions):
             label = left["text"].rstrip("：:")
             value = right["text"]
-            if not 2 <= len(label) <= 18 or label not in question or value in question:
+            if not 2 <= len(label) <= 18 or value in question:
                 continue
             if (
                 len(value) > 40
@@ -193,12 +195,37 @@ def target_values(rows, question):
             confidence = min(left["confidence"], right["confidence"])
             if confidence < 0.80:
                 continue
+            if label not in question:
+                if (
+                    change
+                    and confidence >= 0.90
+                    and not controls.WIDGET.search(label + value)
+                    and not is_result(value)
+                    and controls.implied_field(question, label, row["lines"])
+                ):
+                    implied.setdefault(label, []).append((value, row))
+                continue
             if row.get("reader") == "ocr" and (
                 confidence < 0.88 or not controls.reliable_field(question, label, value)
             ):
                 continue
             labels.setdefault(label, []).append((value, row))
-    return labels
+    if labels:
+        return labels
+    # A paraphrase needs stronger evidence than an explicit field request.
+    # Static labels, navigation and status messages are not changed fields.
+    changed = {}
+    for field, series in implied.items():
+        first, last = series[0], series[-1]
+        if (
+            first[0] != last[0]
+            and first[1]["at"] < last[1]["at"]
+            and not confirms(first[1])
+            and confirms(last[1])
+            and compatible([first[1], last[1]], question, field)
+        ):
+            changed[field] = series
+    return changed if len(changed) == 1 else {}
 
 
 def compatible(rows, question, field):
@@ -237,6 +264,24 @@ IN_FLIGHT = re.compile(
 )
 
 
+def quoted_status(row, word):
+    """A question can repeat a status, but cannot supply evidence for it."""
+    if not re.fullmatch(
+        r"(?:[\u4e00-\u9fff]{0,10}(?:成功|失败|完成|驳回|中断|通过)|已(?:取消|终止|保存))",
+        word,
+    ):
+        return False
+    if any(
+        re.search(r"尚未提交|待确认|确认提交|处理中|等待响应|提交中|正在处理", text)
+        for text in row["lines"]
+    ):
+        return False
+    return any(
+        region["text"] == word and region["confidence"] >= 0.90
+        for region in row.get("regions", [])
+    )
+
+
 def terminal_words(rows, question):
     found = []
     for row in rows:
@@ -244,8 +289,11 @@ def terminal_words(rows, question):
             w
             for w in row["lines"]
             if is_result(w)
-            and w not in question
             and len(w) <= 44
+            and not re.search(
+                r"[?？]|示例|教程|如何|假如|提示词|点击|重试按钮|希望|祝您", w
+            )
+            and (w not in question or quoted_status(row, w))
             and (
                 row.get("reader") != "ocr"
                 or any(

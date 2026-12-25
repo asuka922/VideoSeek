@@ -20,7 +20,8 @@ OUTCOME = re.compile(
     re.IGNORECASE,
 )
 CHANGE = re.compile(
-    r"前后|从.{0,10}(?:改|变)|原来.+后来|before and after|changed? from", re.IGNORECASE
+    r"前后|从.{0,10}(?:改|变)|原来.+后来|(?:一开始|开始时|起初|原先|最初|先选).{0,24}(?:后来|之后|然后).{0,6}(?:改|变|换|选)|before and after|changed? from",
+    re.IGNORECASE,
 )
 FIRST = re.compile(
     r"最初|开始时|修改前|原先|原来|一开始|最早|起初|initial|original|at first",
