@@ -21,9 +21,11 @@ def elapsed(tic):
 
 
 class Controller:
-    def __init__(self, engine, model=vlm):
+    def __init__(self, engine, model=vlm, *, natural=None):
         self.engine = engine
         self.model = model
+        # Only offline experiments opt in. Queue, API and screen tasks use the original path.
+        self.natural = natural
 
     def step(self, state):
         if state["status"] not in ACTIVE:
@@ -45,7 +47,10 @@ class Controller:
                 for src in state["sources"]:
                     if any(v["video_id"] == src["id"] for v in state["evidence"]):
                         guard(self.engine, src)
-                verification.verify(state, self.caller(state))
+                if self.natural is not None and not state["screen"]:
+                    self.natural.verify(state, self.caller(state), self.engine)
+                else:
+                    verification.verify(state, self.caller(state))
             else:
                 raise ValueError("未知任务步骤")
         finally:
@@ -188,7 +193,8 @@ class Controller:
             else:
                 stop(state, "没有可用的剩余看帧预算。")
             return
-        plan = choices.next_look(self.engine, state)
+        policy = None if state["screen"] else self.natural
+        plan = (policy or choices).next_look(self.engine, state)
         if not plan:
             stop(state, "未找到可查看的片段。")
             return
@@ -228,6 +234,8 @@ class Controller:
                 out = verification.observe(
                     self.caller(state), state["question"], times, ocr, image, previous
                 )
+            elif policy is not None and not previous:
+                out = policy.observe(self.caller(state), state["question"], image)
             else:
                 out = verification.blind(self.caller(state), state["question"], image)
         if out.get("_truncated"):
@@ -251,7 +259,9 @@ class Controller:
             "need": out["need"],
             "ocr": ocr,
         }
-        if (
+        if policy is not None and not previous:
+            view["need"] = policy.assess(state, view, self.caller(state))
+        elif (
             not state["screen"]
             and usage["frames"] < req["budget"]
             and usage["text_calls"] < MAX_TEXT_CALLS - 2
@@ -260,7 +270,10 @@ class Controller:
             record(state, "assess_gap", need=view["need"])
         state["evidence"].append(view)
         view["suggested"] = view["need"]
-        view["need"], view["anchor"] = verification.guide(state, view)
+        if policy is None:
+            view["need"], view["anchor"] = verification.guide(state, view)
+        else:
+            view.setdefault("anchor", None)
         state["reviewed"] = len(state["evidence"])
         record(
             state,

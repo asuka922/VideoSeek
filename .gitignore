@@ -1,4 +1,4 @@
-# Publish reviewed sources, the guide, aggregate metrics and one curated demo.
+# Publish reviewed sources, guides, aggregate metrics and curated demo assets.
 # Add explicit exceptions for new top-level files or packages.
 *
 !/.gitignore
@@ -37,7 +37,14 @@
 /data/
 /models/
 /results/
-/docs/
+# 文档与展示只允许逐个审核过的文件，其他记录留在本机。
+/private/
+/项目优化日志.md
+!/docs/
+/docs/*
+!/docs/guide.md
+!/docs/experiments.md
+!/docs/iterations.md
 .venv/
 __pycache__/
 .pytest_cache/
@@ -64,3 +71,5 @@ __pycache__/
 # Never allow arbitrary uploads or clips from the local library.
 !/media/
 !/media/VideoSeek-demo.mp4
+!/media/workbench.png
+!/media/videoseek.svg
